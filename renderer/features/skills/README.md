@@ -18,7 +18,7 @@ shell before any module runs.
 
 ## Public interface
 
-`Skills.refresh()`, `.installed()`, `.getActiveSkills()` — a plain top-level
+`Skills.refresh()`, `.getActiveSkills()` — a plain top-level
 const `app.js` reads directly. An ES module.
 
 ## How to test

@@ -177,13 +177,19 @@
 }
 .opt-ctl button:hover { color: var(--accent-text); }
 
-/* "Native Apple style" Restart — a word, not a 24x24 stepper chip: the shared
- * .opt-ctl button width clipped it, so it drew under the switch beside it. */
-#native-style-restart {
+/* worded buttons — Save, Connect, Install, Check, Choose, Restart. The chip
+ * above is 24x24 because the ± steppers are; a word does not fit in it and
+ * drew clipped or under the control beside it. One rule for all thirteen,
+ * replacing the four per-id escapes this used to take (Restart, the two
+ * engine Installs + Download, Check, Choose, or-key Save) — and covering the
+ * six that never got one: local/OpenAI/Telegram Save, Test, and the two CLI
+ * Connects. */
+#kbd-pop .opt-ctl button.opt-btn-word {
   width: auto;
-  height: 26px;
-  padding: 0 10px;
-  font-size: 12px;
+  height: auto;
+  padding: 5px 10px;
+  font-family: var(--font-ui);
+  font-size: 11px;
 }
 
 /* steppers — the − value + trio fuses into one chip; the buttons inside go
@@ -234,6 +240,41 @@
   text-overflow: ellipsis;
 }
 
+/* the key and endpoint fields — every one of them. Only #or-key-input was
+ * ever styled; the other five inherited the UA control font, which drew a
+ * white box in the system font on every dark theme. */
+#kbd-pop .opt-ctl input[type="text"],
+#kbd-pop .opt-ctl input[type="password"] {
+  box-sizing: border-box;
+  width: 150px;
+  height: 24px;
+  padding: 0 8px;
+  font-family: var(--font-ui);
+  font-size: 11px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border2);
+  border-radius: 6px;
+}
+/* the local-endpoint row is the only one carrying three fields and three
+ * buttons: it takes the theme row's shape instead — label on its own line, the
+ * controls stretched across the full column under it — because on one line the
+ * three fields overflowed the column (475px of controls in 414px). */
+#kbd-pop #local-row {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 6px 0 8px;
+}
+#kbd-pop #local-row .opt-ctl { align-self: stretch; }
+#kbd-pop #local-row .opt-ctl input { min-width: 0; flex: 1 1 auto; }
+#kbd-pop .opt-ctl input[type="text"]::placeholder,
+#kbd-pop .opt-ctl input[type="password"]::placeholder { color: var(--muted); }
+/* the local-endpoint row carries three fields where the others carry one */
+#kbd-pop .opt-ctl input#local-url-input { width: 180px; }
+#kbd-pop .opt-ctl input#local-key-input { width: 110px; }
+#kbd-pop .opt-ctl input#local-ctx-input { width: 72px; }
+
 /* checkboxes drawn as toggle switches — 32×19 pill, 15px knob */
 .opt-ctl input[type="checkbox"] {
   appearance: none;
@@ -262,18 +303,13 @@
 .opt-ctl input[type="checkbox"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* ── Setup rows ──────────────────────────────────────────────────────────
- * The three rows whose button carries a word (dictation Install, voice
- * Install, update Download/Restart) escape the 24×24 chip box. The min-width
- * keeps the two engine rows' buttons the same size whether they read Install
- * or Reinstall, so they line up down the panel. */
+ * .opt-btn-word gives these three their size; the min-width on top of it
+ * keeps the two engine rows' buttons identical whether they read Install or
+ * Reinstall, so they line up down the panel. */
 #stt-install-btn,
 #tts-install-btn,
 #update-action-btn {
-  width: auto;
-  height: auto;
   min-width: 82px; /* the widest of Install / Reinstall / Download / Restart */
-  padding: 6px 10px;
-  font-size: 11px;
 }
 #stt-install-btn:disabled,
 #tts-install-btn:disabled,
@@ -281,18 +317,42 @@
 #stt-install-btn:disabled:hover,
 #tts-install-btn:disabled:hover,
 #update-action-btn:disabled:hover { color: var(--text2); }
-/* the standard-CLAUDE.md row: the readout shows the file's name (its folder
- * is in the tooltip) and Choose is worded, so it escapes .opt-ctl button's
- * 24x24 stepper box the same way #or-key-save does. */
-#claude-template-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#claude-template-pick { width: auto; height: auto; padding: 5px 10px; font-size: 11px; }
 
-.stt-status {
+/* status readouts — the right-hand word of a Setup or provider row (a version,
+ * "3 models", "checking…", a file name). Selected through .opt-ctl > span,
+ * because that rule — meant for the ± stepper readouts — outranked a bare
+ * .stt-status and drew all nine of these centred in a 44px box at the
+ * stepper's size and colour. A long one ellipsizes rather than pushing its
+ * row open, which is what the three per-id copies of that used to do. */
+#kbd-pop .opt-ctl > span.stt-status {
   font-family: var(--font-mono);
   font-size: 11.5px;
   color: var(--muted);
+  min-width: 0;
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.stt-status.ok { color: var(--accent-text); }
+#kbd-pop .opt-ctl > span.stt-status.ok { color: var(--accent-text); }
+
+/* ── provider rows' second line ───────────────────────────────────────────
+ * The failure, or the sign-in instruction, on a full-width line under the row
+ * instead of ellipsizing into the sliver beside the input. One rule for all
+ * six (#or-, #local-, #oai-, #codex-, #grok-, #tg-error): before, only
+ * #or-error was styled and the other five inherited the popover's default
+ * 16px, which drew the Codex and Grok sign-in lines half again the size of
+ * every label around them. */
+#kbd-pop .opt-err {
+  padding: 2px 2px 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--err);
+}
+/* the two CLI rows reuse the line for "not signed in — run `codex login`…",
+ * which is an instruction and not a warning: same line, quiet colour. */
+#kbd-pop .opt-err.opt-note { color: var(--muted); }
 /* the setup scripts' output while they run — pip, the model and the voice
  * download can take minutes, and silence reads as a hang */
 #stt-log,
@@ -310,20 +370,6 @@
   margin: 0 0 6px;
   white-space: pre-wrap;
   word-break: break-all;
-}
-#update-check-btn {
-  width: auto;
-  height: auto;
-  padding: 6px 10px;
-  font-size: 11px;
-}
-/* the version row is the widest thing in the panel — label, version string,
- * Check, and Download once an update exists. The version string gives way. */
-#update-status {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* colour-theme swatch row — label on its own line so the swatches get the

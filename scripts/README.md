@@ -2,7 +2,8 @@
 
 Everything that is run *at* the project rather than shipped in it: the setup
 scripts a fresh machine needs, the two publish scripts, and the dev tools that
-stand in for the test runner this project does not have.
+check the app as a whole. Unit tests for `main/` live in
+[`test/`](../test/README.md).
 
 | File | What it is |
 |---|---|
@@ -13,6 +14,7 @@ stand in for the test runner this project does not have.
 | `setup-mac.sh`, `setup-stt.sh`, `setup-tts.sh` | first-run installs |
 | `publish-github.sh`, `publish-release.sh` | the two publish paths |
 | `stt-stream.py` | the dictation helper `main/speech.js` spawns |
+| `lanproxy-worker.py` | the loopback relay `main/lanproxy.js` spawns for a LAN model endpoint |
 
 ## The dev tools
 
@@ -25,6 +27,7 @@ is open and every run starts from the same blank state.
 ```
 node scripts/check-imports.js       # exit 1 on any unresolved name
 node scripts/boot-check.js          # exit 1 on any uncaught error
+node scripts/boot-check.js --app dist/mac-arm64/SwarmEye.app   # the same, on a packaged build
 node scripts/style-snapshot.js --cascade before.json
 ```
 
@@ -39,7 +42,10 @@ module-private, which needs an `export` as well as the import.
 conversion, a moved file, a changed `<script>` or `<link>`. It fails on an
 uncaught exception, a `console.error`, or a resource the page could not load,
 and names the file and line. It is not a test suite: a clean boot says the app
-loaded, not that it works.
+loaded, not that it works. `--app <path>` boots a packaged build (a `.app` or
+the executable) instead of the source tree — packaging is where asar paths and
+unpacked scripts break while `npm start` keeps working, so run it on a fresh
+`npm run dist:mac` before a release.
 
 **`style-snapshot.js` is the harness behind the rule that a bulk CSS move is
 verified, not reasoned about.** `renderer/styles/README.md` explains both of

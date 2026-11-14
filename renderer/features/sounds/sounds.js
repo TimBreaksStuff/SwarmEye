@@ -52,29 +52,67 @@ export const Sounds = (() => {
    * plays through the same AudioContext the tones use — a blob: or data: URL
    * on an <audio> would be blocked by the page's CSP, and WebAudio isn't a
    * fetch, so it isn't. */
-  let voice = null; // the utterance currently playing
+  /* One announcement occupies the voice for about 2.6 seconds — roughly 0.8s
+   * of Piper synthesis plus 1.8s of audio — and a swarm finishes agents far
+   * closer together than that. So announcements queue and play one at a time
+   * instead of each one killing the one before it: superseding meant an agent
+   * that finished inside another's window was either never announced at all
+   * (killed mid-synthesis in main/speech.js) or cut off mid-word here. The
+   * queue holds three; past that the oldest line waiting is dropped, so the
+   * voice never runs more than about eight seconds behind what just happened,
+   * and the freshest news is always the news that survives. */
+  const QUEUE_MAX = 3;
+  const queue = [];
+  let speaking = null; // the line being synthesised or played, if any
 
-  async function speak(text) {
-    const res = await window.swarm.ttsSpeak(text);
-    if (!res || !res.ok) return res;
+  function speak(text) {
+    const line = String(text || '').trim();
+    if (!line) return;
+    // the same agent firing twice says nothing the first line didn't
+    if (line === speaking || line === queue[queue.length - 1]) return;
+    queue.push(line);
+    if (queue.length > QUEUE_MAX) queue.shift();
+    if (!speaking) pump();
+  }
+
+  async function pump() {
     try {
-      const ac = getCtx();
-      const bytes = Uint8Array.from(atob(res.pcm), (c) => c.charCodeAt(0));
-      const pcm = new Int16Array(bytes.buffer, 0, bytes.length >> 1);
-      const buf = ac.createBuffer(1, pcm.length, res.rate);
-      const chan = buf.getChannelData(0);
-      for (let i = 0; i < pcm.length; i++) chan[i] = pcm[i] / 32768;
-      const src = ac.createBufferSource();
-      src.buffer = buf;
-      src.connect(ac.destination);
-      // whoever finished last is the one worth hearing — cut the previous line
-      // off rather than talking over it
-      if (voice) { try { voice.stop(); } catch { /* already ended */ } }
-      voice = src;
-      src.onended = () => { if (voice === src) voice = null; };
-      src.start();
-      return { ok: true };
-    } catch { return { ok: false, reason: 'audio' }; }
+      while (queue.length) {
+        speaking = queue.shift();
+        await utter(speaking);
+      }
+    } finally {
+      speaking = null; // a failed line must not wedge the queue behind it
+    }
+  }
+
+  /* Resolves when the line has finished playing — or when it turns out it
+   * can't be played at all. The watchdog is what keeps the queue moving if
+   * `onended` never fires (a suspended AudioContext is the way that happens),
+   * since a pump that never resumes is a voice that is silent for the rest of
+   * the session. */
+  function utter(line) {
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = () => { if (!done) { done = true; resolve(); } };
+      window.swarm.ttsSpeak(line).then((res) => {
+        if (!res || !res.ok) return finish();
+        try {
+          const ac = getCtx();
+          const bytes = Uint8Array.from(atob(res.pcm), (c) => c.charCodeAt(0));
+          const pcm = new Int16Array(bytes.buffer, 0, bytes.length >> 1);
+          const buf = ac.createBuffer(1, pcm.length, res.rate);
+          const chan = buf.getChannelData(0);
+          for (let i = 0; i < pcm.length; i++) chan[i] = pcm[i] / 32768;
+          const src = ac.createBufferSource();
+          src.buffer = buf;
+          src.connect(ac.destination);
+          src.onended = finish;
+          setTimeout(finish, (buf.duration + 2) * 1000);
+          src.start();
+        } catch { finish(); }
+      }, finish);
+    });
   }
 
   return { OPTIONS, play, speak };

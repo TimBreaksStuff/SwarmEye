@@ -8,6 +8,12 @@ const { app, ipcMain, dialog } = require('electron');
 const config = require('../config');
 const roles = require('../roles');
 const providers = require('../providers');
+const local = require('../local');
+const openai = require('../openai');
+const codex = require('../codex');
+const grok = require('../grok');
+const kiro = require('../kiro');
+const cursor = require('../cursor');
 const agentScope = require('../scope');
 const worktree = require('../worktree');
 const path = require('path');
@@ -84,7 +90,9 @@ module.exports = function register(deps) {
     const list = [].concat(asked.paths || []);
     if (!list.length) return {};
     if (list.length > MAX_SCOPE_PATHS) return { error: 'that scope names too many paths' };
-    if (providers.cleanSlugOf(model) || providers.isForeign(model)) {
+    if (providers.cleanSlugOf(model) || local.harnessOf(model) || openai.slugOf(model)
+      || codex.harnessOf(model) || grok.harnessOf(model) || kiro.slugOf(model) || cursor.slugOf(model)
+      || providers.isForeign(model)) {
       return { error: 'a folder scope needs a Claude agent' };
     }
     const paths = [];
@@ -105,7 +113,37 @@ module.exports = function register(deps) {
     if (!ws) { debugLog('[session:create] no-workspace ' + workspaceId); return { ok: false, reason: 'no-workspace' }; }
     // an OpenRouter model can't launch without the key — fail loudly rather
     // than silently falling back to a Claude launch the user didn't pick
-    if ((providers.slugOf(model) || providers.cleanSlugOf(model) || providers.isForeign(model)) && !providers.hasKey()) return { ok: false, reason: 'openrouter-key' };
+    // a local model is nobody's customer: it needs its endpoint saved, and
+    // must never be refused for the want of an OpenRouter key
+    // an OpenAI model is nobody's OpenRouter customer either: it needs its
+    // own key, and must never be refused for the want of OpenRouter's
+    if (local.harnessOf(model)) {
+      if (!local.configured()) return { ok: false, reason: 'local-endpoint' };
+    } else if (openai.slugOf(model)) {
+      if (!openai.configured()) return { ok: false, reason: 'openai-key' };
+    } else if (codex.slugOf(model)) {
+      // the Codex CLI carries its own ChatGPT session; what it can lack is
+      // the login itself, and a pane that launches without one just shows
+      // Codex's own sign-in screen instead of doing the work
+      if (!(await codex.loggedIn())) return { ok: false, reason: 'codex-login' };
+    } else if (grok.slugOf(model)) {
+      // and the Grok CLI carries its own x.ai subscription session, with the
+      // same failure mode when it is missing
+      if (!(await grok.loggedIn())) return { ok: false, reason: 'grok-login' };
+    } else if (kiro.slugOf(model)) {
+      // and the Kiro CLI carries its own AWS login, same failure mode
+      if (!(await kiro.loggedIn())) return { ok: false, reason: 'kiro-login' };
+    } else if (cursor.slugOf(model)) {
+      // and the Cursor CLI carries its own Cursor login, same failure mode
+      if (!(await cursor.loggedIn())) return { ok: false, reason: 'cursor-login' };
+    } else if (codex.foreignHarness(model) || grok.foreignHarness(model)) {
+      // the same subscription in opencode or pi: the credential is *that*
+      // CLI's own login, which this process cannot see — so there is nothing
+      // to check here, and a missing one is the CLI's own sign-in screen in
+      // the pane rather than a refusal SwarmEye invented
+    } else if ((providers.cleanSlugOf(model) || providers.isForeign(model)) && !providers.hasKey()) {
+      return { ok: false, reason: 'openrouter-key' };
+    }
     // checked against the workspace before anything is spawned, so a bad
     // scope costs nothing to refuse
     const scoped = checkScope(scope, ws.path, model);
@@ -134,7 +172,8 @@ module.exports = function register(deps) {
         // the skill folders flagged "In OpenRouter agents" — resolved here
         // because the skills manager lives in main, not in the pty layer. All
         // three bare harnesses take them; each builder has its own way in.
-        orSkills: providers.cleanSlugOf(model) || providers.isForeign(model) ? skills.orSkillDirs(ws.id) : undefined,
+        orSkills: providers.cleanSlugOf(model) || local.harnessOf(model) || openai.slugOf(model)
+      || codex.harnessOf(model) || grok.harnessOf(model) || providers.isForeign(model) ? skills.orSkillDirs(ws.id) : undefined,
       });
       worktree.attach(session.id, wt);
       debugLog('[session:create] ok ' + session.id + ' "' + session.agentName + '" in ' + session.cwd);
@@ -161,7 +200,8 @@ module.exports = function register(deps) {
     // a clean agent's conversation lives in its own messages file, keyed by
     // the pane's previous session id — resume is only offered when it exists
     let continueFrom;
-    if (payload.resume && providers.cleanSlugOf(payload.model) && /^[A-Za-z0-9_-]{1,64}$/.test(String(payload.oldId || ''))) {
+    if (payload.resume && (providers.cleanSlugOf(payload.model) || local.slugOf(payload.model) || openai.slugOf(payload.model))
+      && /^[A-Za-z0-9_-]{1,64}$/.test(String(payload.oldId || ''))) {
       try {
         const dir = path.join(hooks.stateDir, '..', 'clean-transcripts');
         if (fs.readdirSync(dir).some((f) => f.startsWith(payload.oldId) && f.endsWith('.messages.json'))) continueFrom = payload.oldId;
@@ -171,8 +211,12 @@ module.exports = function register(deps) {
     // beside the transcript of the pane being restarted. No file means the
     // pane never got that far — launch fresh rather than fail.
     let resumeId;
-    if (payload.resume && providers.isForeign(payload.model)) {
-      resumeId = providers.foreignResumeId(hooks.stateDir, providers.foreignHarness(payload.model), String(payload.oldId || '')) || undefined;
+    const foreignHarness = providers.foreignHarness(payload.model) || local.foreignHarness(payload.model)
+      || codex.foreignHarness(payload.model) || grok.foreignHarness(payload.model)
+      || (codex.slugOf(payload.model) ? 'codex' : grok.slugOf(payload.model) ? 'grok'
+        : kiro.slugOf(payload.model) ? 'kiro' : cursor.slugOf(payload.model) ? 'cursor' : null);
+    if (payload.resume && foreignHarness) {
+      resumeId = providers.foreignResumeId(hooks.stateDir, foreignHarness, String(payload.oldId || '')) || undefined;
       if (resumeId) continueFrom = payload.oldId; // keep appending the old transcript, so the cost tally carries on
     }
     /* ↻ stays in the tree the conversation was held in: `claude --continue`
@@ -196,11 +240,16 @@ module.exports = function register(deps) {
         // flag — plus the third-party harnesses, which the board does not
         // offer but a pane restart must not silently drop: an unlisted value
         // comes back as a plain Claude agent nobody asked for
-        model: (MODEL_FLAGS.includes(payload.model) || providers.slugOf(payload.model)
-          || providers.cleanSlugOf(payload.model) || providers.isForeign(payload.model)) ? payload.model : undefined,
+        model: (MODEL_FLAGS.includes(payload.model) || providers.cleanSlugOf(payload.model)
+          || local.harnessOf(payload.model) || openai.slugOf(payload.model)
+          || codex.harnessOf(payload.model) || grok.harnessOf(payload.model)
+          || kiro.slugOf(payload.model) || cursor.slugOf(payload.model)
+          || providers.isForeign(payload.model)) ? payload.model : undefined,
         continueFrom,
         resumeId,
-        orSkills: providers.cleanSlugOf(payload.model) || providers.isForeign(payload.model)
+        orSkills: providers.cleanSlugOf(payload.model) || local.harnessOf(payload.model)
+          || openai.slugOf(payload.model) || providers.isForeign(payload.model)
+          || codex.foreignHarness(payload.model) || grok.foreignHarness(payload.model)
           ? skills.orSkillDirs(ws.id) : undefined,
         replaceId: /^s_[A-Za-z0-9]+$/.test(String(payload.oldId || '')) ? payload.oldId : undefined,
         scope: scoped.scope,

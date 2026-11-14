@@ -7,7 +7,6 @@ Everything SwarmEye does, in detail. For **installation and setup**, see the [ma
 ## Contents
 
 - [Key features](#key-features)
-  - [Command palette](#command-palette-ctrlk)
   - [Cost & context panel](#cost--context-panel) · [Preview dock](#preview-dock)
 - [Agent worktrees](#agent-worktrees)
 - [Scoping an agent to a folder](#scoping-an-agent-to-a-folder)
@@ -72,8 +71,8 @@ Under the divider are the settings those agents start with, each **pre-filled fr
 
 | Field | Options row | How it reaches the agent |
 |---|---|---|
-| **Provider** | — (derived from the model) | picks which list the Model field shows: **Claude**'s tiers, or the **OpenRouter** catalog. Greyed out until an OpenRouter key is saved; an OpenRouter default model opens the card on OpenRouter |
-| **Harness** | — (the picker's own remembered toggle) | only shown while Provider is **OpenRouter**: which CLI runs the model — **clean**, **opencode** or **pi** (pi gates nothing, so it is always auto). Opens on whatever the `+ Agent` catalog picker last remembered, and a change here is a one-off like every other field, so it never rewrites that |
+| **Provider** | — (derived from the model) | picks which list the Model field shows: Claude's tiers, the OpenRouter catalog, OpenAI, ChatGPT Subscription (Codex), SuperGrok / X Premium (Grok), Kiro (AWS), Cursor, or your local endpoint. Greyed out options require their setup in ⚙ Options; a non-Claude default model opens the card on that provider |
+| **Harness** | — (the picker's own remembered toggle) | shown for providers that offer alternative CLIs — OpenRouter (clean, opencode, pi) and the subscription providers (subscription/CLI, opencode, pi). Kiro and Cursor have no harness choice. A change here is a one-off for that launch, not a default. |
 | **Model** | Default model | a `--model` launch flag, so it can't bleed into Claude's own saved default (an OpenRouter model rides the env prefix instead) |
 | **Effort** | Default task effort | an `--effort` launch flag, same reasoning as model (`ultracode`/`auto`, which the flag can't express, are typed as `/effort` once the session is up). Greyed out on OpenRouter — those models ignore it |
 | **Focus** | Default focus mode | `/focus` typed — but only when Claude's footer disagrees, since it's a toggle |
@@ -87,7 +86,7 @@ With no workspace selected the card is replaced by the old `No agents here_` hin
 
 **The grid** auto-arranges (1 → 2×1 → 2×2 → 3×2 → 3×3 → 4×3) and refits terminals on resize. Turn **Auto-organize agent windows** off in Options to place agents yourself instead: the grid becomes a free canvas on which every pane owns a rectangle of its own. Each pane grows `→` and `↓` buttons that open the next agent beside or below it — out of the free space on that side, or out of half of that one pane when there is none — and handles on its right edge, its bottom edge and the corner between them. Dragging one of those resizes **that pane and nothing else**: no other pane moves, shrinks or slides down, and closing a pane leaves every pane that stays exactly where it was. Gaps and overlaps are yours to arrange, the arrangement scales with the window, and switching auto-organize back on tidies the lot into the even grid again. Panes are translucent glass; the focused pane wears a glowing accent border. With auto-organize on, drag the gaps between panes to resize rows and columns; the grid's own bottom and right edges are handles too, so a single row of panes side by side can be made shorter than the window, and a single column of them narrower (what an edge drags out is empty space, and dragging it back gives the size up again). Drag a pane by its header onto the **middle** of another to swap them, or onto one of its **edges** to move it to that side — dropping the lower of two stacked panes on the upper one's right edge puts them side by side, and the bar down the edge under the cursor shows where it will land. With auto-organize on the grid still computes its own shape, so a drop there only reorders the panes; with it off the dragged pane takes a rectangle beside the target and the target itself is left alone — your arrangement is remembered per workspace while the app runs. Terminals render on the GPU (WebGL, DOM fallback) and URLs in output are clickable. A pane in a workspace you haven't looked at for a minute **gives its GPU context back** — a browser page can only hold about sixteen at once, and every pane in every workspace holds one — and takes it again the moment you switch back. Nothing else changes: the agent, its output and its scrollback are untouched, since only the renderer is swapped for xterm's DOM one while nobody is watching. The GPU renderer keeps its rasterised characters in a texture atlas, and a long, colourful answer in a big pane can fill it — past which xterm merges pages and, on the version shipped here, loses some of the glyphs it merged, so a screen draws with (say) every bold `f` blank. SwarmEye rebuilds the atlas before that point, and again on every resize, so it corrects itself. That rebuild covers every open pane at once, because xterm hands all terminals sharing a font, size and theme the *same* atlas: a pane that did not ask for the clear would otherwise keep drawing from the coordinates its glyphs used to sit on, and paint shredded pieces of other characters. The buffer was never affected either way, only the GPU's cache of already-drawn characters.
 
-**Drag & drop** any file onto a terminal to paste its path — converted to WSL form on Windows (`C:\Users\me\shot.png` → `/mnt/c/Users/me/shot.png`) so Claude can read it. Multiple files paste space-separated; paths with spaces are quoted.
+**Drag & drop** any file onto a terminal to paste its path — converted to WSL form on Windows (`C:\Users\me\shot.png` → `/mnt/c/Users/me/shot.png`) so Claude can read it. Multiple files paste space-separated; paths with spaces are quoted. **Paste a screenshot** the same way: Cmd+V / Ctrl+V, right-click or Shift+Insert of an image writes it under the app's user-data folder (not the workspace) and pastes that path. The local opencode catalog marks models as image-capable so a vision endpoint is not refused.
 
 ### Copying an agent (`Ctrl+M`)
 
@@ -99,7 +98,7 @@ The copy is the **focused pane** when it belongs to the selected workspace, othe
 
 Every agent SwarmEye spawns reports its real state through Claude Code's hook system, rather than SwarmEye guessing from output timing:
 
-- **Working** — the dot goes lime and a pulsing equalizer runs at the left edge of the [cost & context panel](#cost--context-panel), where the tool trail beside it names what the agent is on. No word in the header: the motion says it. With the panel switched off the equalizer sits in the header instead, so the signal is never lost with the row.
+- **Working** — the dot goes lime and a pulsing equalizer runs at the left edge of the [cost & context panel](#cost--context-panel). No word in the header: the motion says it. With the panel switched off the equalizer sits in the header instead, so the signal is never lost with the row.
 - **Waiting on you** — a permission prompt or a question rings the whole pane frame in the theme's accent with a soft glow, shows the reason, and puts the age of the wait beside it (`waiting 4m`).
 - **Done** — the pane shows `done` and flags attention.
 
@@ -130,31 +129,6 @@ This used to be a separate `read-only` chip beside the dropdown. Two controls se
 
 Real per-tool enforcement (deny `Edit` outright for one agent) would have to be set at launch, since that is when an agent's settings are written.
 
-### Command palette (`Ctrl+K`)
-
-With ten panes across five workspaces, the rail plus `Tab` cycling is the bottleneck. `Ctrl+K` opens one box that reaches everything:
-
-- **Agents** — jump to one by name; it switches workspace and swaps back to the grid on the way, so it works from any view.
-- **Workspaces** — select one. **New agent in \<workspace\>** spawns there without selecting it first.
-- **Tasks** still open, and **installed skills** — both open the screen that owns them.
-- **Views** — the grid, Task Board, Skills.
-- **Verbs** — Options & shortcuts.
-- **Acting on an agent** — **Restart \<name\>** and **Close \<name\>** per live agent, plus **Close N idle agents** in one row when any are idle. The palette entry *is* the deliberate act, so it fires straight away.
-- **Running a task** — **Run now · \<task\>** starts any queued task without finding its card.
-- **Themes** — one row per theme, so switching doesn't mean opening Options.
-
-### Speaking to the app
-
-The mic in the top bar's action cluster is dictation for SwarmEye itself rather than for one agent: it opens the command palette and fills its box as you speak, so speech reaches every verb the palette already has. Hold the button, say *"task board"*, release, then `Enter`.
-
-It is **push-to-talk** — the mic is open only while the button is held, and releasing it anywhere on screen closes it. A mic for the whole app is not one to leave running: a click-to-toggle button forgotten in the on state listens to the room.
-
-Nothing is run for you — the top match is only selected, since a mishearing would otherwise spawn or close an agent. It needs the same locally-installed dictation engine the pane mics use, and the button is hidden when that isn't available.
-
-Matching is fuzzy, and scored the way people type: hits at the start of a word and runs of adjacent characters count for more, so initials work (`tb` → Task Board) and `ski` puts Skills above a workspace that merely contains those letters.
-
-The list is rebuilt every time it opens, so an agent you just closed or a task that just finished is never offered. `↑`/`↓` to move, `Enter` to run, `Esc` to close — and `Esc` reaches it before anything underneath, since it opens over whatever view you were on.
-
 ### Model right-sizing
 
 Matching the model to the job is the biggest cost lever there is — cost per token differs by an order of magnitude across tiers — and until now SwarmEye only documented it. When a pane running **Opus** makes **12 read-only tool calls in a row** (`Read`, `Grep`, `Glob`, `NotebookRead`, `WebFetch`, `WebSearch`), its header grows a `→ Haiku` button.
@@ -168,20 +142,18 @@ The same plumbing means a restart can move any agent between tiers: `session:res
 
 ### Cost & context panel
 
-Off by default — turn on **Show cost & context panel** in `⚙` Options and every Claude pane grows a two-row footer under its terminal. It answers the two questions you can't get from the terminal itself: *how close is this agent to compacting?* and *what is it costing me?*
+Off by default — turn on **Show cost & context panel** in `⚙` Options and every Claude pane grows a one-row footer under its terminal. It answers the two questions you can't get from the terminal itself: *how close is this agent to compacting?* and *what is it costing me?*
 
-Top row:
+It carries:
 
 - **Context meter** — a bar plus `used / window` in tokens. This is the size of the prompt the agent's newest turn actually sent, so it tracks the live conversation, not a running total. The bar turns amber past 70% and red past 90%, giving you warning before Claude Code compacts. It scales against the 200k window, re-scaling itself to 1M for a session that exceeds it. An OpenRouter agent instead scales against its own model's context window, straight from the catalog — the same figure its launch environment caps the CLI at, so a 262k or 1M model reads honestly rather than pinned to Claude's 200k. Sub-agent (sidechain) turns run in their own window and never move it.
 - **Spend** — estimated cost for this agent at list prices. Its tooltip breaks out input, output, cache-read and cache-write tokens. Cost is computed per transcript entry from that entry's own model and its 1-hour/5-minute cache-write split, so it's exact rather than averaged — but list prices don't know about promotional rates, so treat it as a close estimate.
 - **Cache hit rate** — the share of input served from the prompt cache, which bills at a tenth of normal input. High is good and mostly automatic; a number that collapses is a sign something is invalidating the cached prefix.
 - **Provider / effort / model** — the panel's right edge, read as one run: `Anthropic / HIGH / Opus 4.8`. The **provider** is which upstream this agent talks to — `Anthropic`, `OpenRouter`, or `OpenRouter · clean` / `· opencode` / `· pi` for a foreign harness — and is fixed when the agent is launched (an OpenRouter agent rides an env prefix, so it can't change mid-session). The **model** is the live one, same source and same picker as the header chip. This is the only place the provider is shown, so a mixed swarm is a reason to leave the panel on.
 
-Bottom row: a **burn sparkline** (tokens per turn, newest on the right), the **turn count**, a live **`working 2m14s` / `waiting 6m` / `idle` timer**, this agent's **estimated share of the 5-hour limit** — its slice of everything the swarm burned this window, applied to the window's own percentage, so it answers "which pane is eating my quota" (OpenRouter agents spend no Anthropic quota, so they show no share and count towards nobody else's) — and on the right, under the model, the **last three tools** it ran.
-
 Everything comes from the session transcript Claude Code already writes; SwarmEye reads only the bytes appended since the previous turn, so this costs one small file read per turn and no API calls. A `≈` in front of the cost means the session was already long when SwarmEye started counting and the total is a floor.
 
-The panel costs two rows of terminal height in every pane, which is why it's opt-in.
+The panel costs one row of terminal height in every pane, which is why it's opt-in. It never grows a second row: in a pane too narrow to hold every reading the quieter ones drop out — the provider word first, then the cache hit rate — rather than wrap.
 
 ### Sessions survive restarts
 
@@ -189,7 +161,7 @@ Agents run inside a dedicated tmux server (socket `swarmeye`, its own config at 
 
 Startup also tidies the server it owns: an agent that never received a prompt has nothing to come back to and is killed rather than restored as a blank pane, and a `swarmeye_*` session no session metadata points at — a leak, unreachable from any pane but still holding its workspace and, on Windows, a WSL process — is killed too. A session another SwarmEye is attached to is never touched, which is what keeps the two instances above independent.
 
-Restarting is not a pane button — it lives in the command palette (**Restart \<name\>**), which keeps a running agent's session from being thrown away by a stray click on the header. A restart continues the last conversation (`claude --continue`) in the same folder. An **exited** agent stays visible and dimmed so you can read its scrollback. If only the connection died while the agent survived, the badge says **detached** and reattaching reconnects without restarting — with a `⟳ reattach all` button in the top bar when several are detached. On Windows, if WSL itself stops answering, a red `⚠ WSL unreachable` banner shows until it's back.
+Restarting is not a pane button, which keeps a running agent's session from being thrown away by a stray click on the header — it is `session:restart`, reached from the notification an exited agent leaves. A restart continues the last conversation (`claude --continue`) in the same folder. An **exited** agent stays visible and dimmed so you can read its scrollback. If only the connection died while the agent survived, the badge says **detached** and reattaching reconnects without restarting — with a `⟳ reattach all` button in the top bar when several are detached. On Windows, if WSL itself stops answering, a red `⚠ WSL unreachable` banner shows until it's back.
 
 ### Notification center
 
@@ -458,7 +430,7 @@ Every picker names who pays for the row: the five Claude tiers read **Anthropic 
 
 **Starting one** — `+ Agent → OpenRouter…` opens a filterable catalog picker (hover a model for its context window and per-million prices); picking a model starts a plain agent on it, with your default permission mode. `Ctrl+N` joins in too: with a key saved it first asks **Claude or OpenRouter** in a small menu — a *remember for future agents* checkbox makes the answer stick, and `⌨ Options → New agent shortcut` holds the same choice (ask every time / Claude / OpenRouter). **`Ctrl+M`** skips all of that and copies the agent you are working in instead — see [Copying an agent](#copying-an-agent-ctrlm). The other route is any of the model selects above: an OpenRouter pick in the Options default makes every new agent an OpenRouter agent, one in the task board's select applies to that task only (with its own **Harness** field beside it, so a scheduled task can run opencode or pi too) — and the launch card asks directly, with its **Provider** field swapping the Model list between Claude's tiers and the catalog for that launch. Choosing OpenRouter there also reveals a **Harness** field — *clean · opencode · pi*, the same three the picker offers — so a whole swarm can be launched on one of them in a click. It opens on the harness the picker last remembered, but a change made in the card counts for that launch only: like every other field on it, it is back to your defaults the next time the card appears.
 
-**How those agents run** — every OpenRouter agent is a **clean agent** (next section): SwarmEye's own minimal CLI talking straight to openrouter.ai, no Claude Code involved at all. The tier-slot `/model` notes further down are about a Claude Code pane with its traffic rerouted, which is what an OpenRouter model handed to Claude Code still is.
+**How those agents run** — every OpenRouter agent is a **clean agent** (next section): SwarmEye's own minimal CLI talking straight to openrouter.ai, no Claude Code involved at all. There is no route that puts a catalog model *inside* Claude Code any more; a session saved back when there was one restarts as a clean agent on the same model.
 
 ### Clean agents — no Claude Code at all
 
@@ -490,15 +462,11 @@ What they deliberately lack in this version: they are **manual panes only** — 
 
 **Switching model inside an agent** — click the pane's **model chip** (or the model at the right edge of its cost panel). That opens the same filterable picker `+ Agent` uses, listing the four Claude tiers and every catalog model; picking one restarts the agent on it and continues the conversation, so an OpenRouter pane can move anywhere in the catalog and back onto a Claude tier. It is a restart rather than a typed command on purpose: `/model` saves your pick as Claude Code's default for *new* sessions, so an OpenRouter slug chosen that way becomes the default of the next **Claude** agent you start, which then fails with *"There's an issue with the selected model … it may not exist or you may not have access to it"*. A launch flag can't leak like that. The agent has to be attached — a detached pane reconnects instead.
 
-Typing `/model` still works, and against a non-Anthropic upstream Claude Code's own picker has room for exactly four models: the four custom tier slots (`opus`/`fable`/`sonnet`/`haiku`) the launch environment fills. SwarmEye puts the model the agent was launched with in the first, and `⌨ Options → Setup → Models an agent can switch to` fills the other three from the catalog (`＋` opens the same filterable picker, a chip's `✕` drops it). `/model` then lists those alongside the launched one; `s` uses the pick for this session only, `Enter` also makes it the default for new sessions. Slots you leave empty keep pointing at the launched model, so the list is never wrong, only shorter. The setting applies to agents started afterwards — the environment is written at launch. A model that is in the catalog but not in your three can still be typed in full: `/model qwen/qwen3-max`.
-
 **Costs** — the cost panel prices OpenRouter turns from the catalog's exact per-token rates, including each model's published cache rates. The expanded rail carries today's spend and the credits left as a labelled **OpenRouter Usage** block under the Claude bars, refreshed every five minutes from OpenRouter's key API; its tooltip adds the week and the month — see [Usage widget](#usage-widget).
 
 Worth knowing:
 
-- **Asking the agent "what model are you?" is not a routing test** — Claude Code writes its own identity ("You are Claude…") into every session's system prompt, so whatever model sits behind it will earnestly answer that it is Claude. The banner keeps saying "Claude Code" too, because it *is* Claude Code — only its API traffic is rerouted. Proof the pick took: the model slug in the banner, the rail's OpenRouter Usage bars moving, or your [openrouter.ai activity page](https://openrouter.ai/activity).
-- **The launch model rides environment variables**, not a `--model` flag, and a restart keeps it. What the agent can switch to mid-session is whatever those variables carry — see *Switching model inside an agent* above.
-- **A tier alias is not a tier** in an OpenRouter pane: `opus`, `fable`, `sonnet` and `haiku` are just the four slots the picker reads, each pointing at whichever catalog model you put there. Anything the CLI resolves through the haiku alias on its own follows that slot too; subagents stay on the launched model.
+- **Switching model is a restart, not a `/model` command** — the clean agent has no `/model` of its own, and the pane's model chip is the way (see above). Proof the pick took: the model on the chip, the rail's OpenRouter Usage bars moving, or your [openrouter.ai activity page](https://openrouter.ai/activity).
 - The effort picker's `ultracode`/`auto` levels and the `→ Haiku` right-sizing offer are Claude-only and never touch OpenRouter panes.
 - Claude's 5-hour/weekly usage bars don't apply to these agents — the rail's **OpenRouter Usage** block is their budget view.
 - The key lives in `config.json` in your user-data folder, plain text — the same trust level as the rest of that file. It is never sent to the renderer, and never sent anywhere but openrouter.ai.
@@ -551,7 +519,7 @@ The panel is two columns wide, every section always visible under its header —
 | **Isolate agents in git worktrees** | off | Every agent launched from then on gets its own git worktree and branch, so a swarm can work one repo without fighting over files. Closing its pane commits whatever it left and merges that branch back; a merge that can't be made safely leaves the branch for you and says so. See [Agent worktrees](#agent-worktrees). |
 | **Auto-start usage limit** | 85% | The ceiling an **auto** task waits for, on the 5-hour session usage window. 1–100%. |
 | **Allow auto mode (bypass permissions)** | off | Launches agents with `--allow-dangerously-skip-permissions` so `auto` becomes selectable in the mode cycle — *without* starting them in bypass mode. Also auto-accepts the one-time "Do you trust the files in this folder?" and "Running in Bypass Permissions mode" dialogs, since neither is covered by the flag itself. Picking `auto` as the default permission below turns this on automatically, as it's a hard prerequisite. |
-| **Show cost & context panel** | off | Adds a two-row footer to every Claude pane — context fullness, spend, cache hit rate, tokens per turn, turn timer, share of the 5-hour limit and the last tools run. See [Cost & context panel](#cost--context-panel). Costs two rows of terminal height per pane. |
+| **Show cost & context panel** | off | Adds a one-row footer to every Claude pane — context fullness, spend, cache hit rate, generation speed, and the provider/effort/model it runs on. See [Cost & context panel](#cost--context-panel). Costs one row of terminal height per pane. |
 | **Show last command in pane header** | off | Adds a permanent second header row to every pane carrying the most recently submitted command — a task's launch prompt until you type a new line, which then takes over. |
 | **Auto-organize agent windows** | on | On: new agents are laid out into the automatic square-ish grid. Off: a free canvas — every pane grows `→` / `↓` buttons that place the next agent beside or below it, plus right/bottom/corner resize handles that move that pane alone. Nothing a pane does moves any other pane. |
 | **Space between agent panes** | on | On: panes carry a small gap and a draggable divider between them, with room around the edges. Off: they sit flush against each other and the window edges. |
@@ -567,7 +535,6 @@ The panel is two columns wide, every section always visible under its header —
 | **Dictation engine** | not installed | Shows install state and installs the local Whisper engine — see [Voice dictation](#voice-dictation). Deliberately **not** part of `↺ Reset`: an install isn't a preference. |
 | **Voice engine** | not installed | Shows install state and installs the local Piper voice used by spoken notifications (~110 MB) — see [Spoken notifications](#spoken-notifications). Deliberately **not** part of `↺ Reset`: an install isn't a preference. |
 | **OpenRouter API key** | unset | Paste a key and **Save** to fetch the model catalog and unlock the **OpenRouter** group in every model picker; the row then shows the model count with `↻` (re-fetch the catalog) and a click-twice `✕` (forget the key and catalog). See [OpenRouter models](#openrouter-models). Deliberately **not** part of `↺ Reset`: a key isn't a preference. |
-| **Models an agent can switch to** | none | Up to three catalog models that `/model` offers inside an OpenRouter agent, next to the one it was launched with — `＋` opens the filterable catalog picker, a chip's `✕` drops it. Only shown with a key saved; applies to agents started afterwards. See [OpenRouter models](#openrouter-models). |
 | **Native Apple style** (macOS only) | off | Dresses the app as a Mac app: the system font in the chrome and in agent panes, macOS greys, corner radii and controls, and a light/dark appearance that follows System Settings. A third top-bar button appears while it is on — **Auto / Light / Dark** — where Auto is that System Settings default and the other two override it. The window frame itself (traffic lights inside the top bar, a translucent sidebar) needs a relaunch, which the row's **Restart** button does. |
 | **Standard CLAUDE.md** | none | Pick one markdown file to serve as the standard `CLAUDE.md`. Every folder added as a workspace from then on gets a copy, unless it already has a `CLAUDE.md` of its own — which is never overwritten. Only the path is stored, so editing that file is enough; Claude Code reads the copy by itself, and OpenRouter agents are given it too. |
 | **Colour theme** | Dark | Restyles the whole cockpit *and* every terminal's ANSI palette. Fifteen themes: the two dark pages first — Dark and Orange — then Light and twelve light variants that change only the accent hue: Light Blue, Neoblue, Purple, Teal, Rose, Violet, Sky, Indigo, Fuchsia, Emerald, Amber and Slate. Any light one goes dark with **Theme background overlay** off. |
@@ -583,7 +550,6 @@ On macOS the modifier is **`Cmd`** wherever `Ctrl` appears below — except `Ctr
 |---|---|
 | `Tab` | Next agent in this workspace |
 | `Ctrl+Tab` / `Ctrl+Shift+Tab` | Next / previous workspace |
-| `Ctrl+K` | Command palette — jump to anything |
 | `Ctrl+N` | New agent |
 | `Ctrl+M` | New agent copying the active one — model, harness, effort, role, permission mode |
 | `Ctrl+.` | Go to whoever has been blocked longest (again: the next one down) |

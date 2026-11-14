@@ -18,7 +18,7 @@ import { Icons } from '../../lib/icons.js';
 import { toast } from '../../lib/toast.js';
 import { OpenRouterUI } from '../openrouter/openrouter.js';
 import { Speech } from '../speech/speech.js';
-import { ATLAS_CLEAR_MIN_MS, ATLAS_PAGE_LIMIT, AUTO_ACCEPT_DIALOGS, DICTATE_SUBMIT, DICTATE_SUBMIT_DELAY_MS, EFFORTS, MAX_WEBGL_PANES, MENU_OPTION_RE, MODELS, MODES, MODE_MARKERS, MODE_STEP_MS, MODE_TIP, NAME_MAX, READ_ONLY_ASK, READ_ONLY_LIFT, SHIFT_TAB, autoOrganize, droppedPaths, fmtDuration, icon, livePanes, prettyModelName, setAutoOrganize, setShowInitialCommand, setShowUsagePanel, setSkipPermissions, setUsageWindow, showInitialCommand, skipPermissions, webglPanes } from './pane-const.js';
+import { ATLAS_CLEAR_MIN_MS, ATLAS_PAGE_LIMIT, AUTO_ACCEPT_DIALOGS, DICTATE_SUBMIT, DICTATE_SUBMIT_DELAY_MS, EFFORTS, MAX_WEBGL_PANES, MENU_OPTION_RE, MODELS, MODES, MODE_MARKERS, MODE_STEP_MS, MODE_TIP, NAME_MAX, READ_ONLY_ASK, READ_ONLY_LIFT, SHIFT_TAB, autoOrganize, claudeDiffPanel, droppedPaths, fmtDuration, icon, livePanes, prettyModelName, setAutoOrganize, setClaudeDiffPanel, setShowInitialCommand, setShowUsagePanel, setSkipPermissions, showInitialCommand, skipPermissions, webglPanes } from './pane-const.js';
 import { DEFAULT_FONT_SIZE, DEFAULT_FONT_WEIGHT, activeFontSize, activeFontWeight, activeMinContrast, activeMonoFont, activeXtermTheme, boldFor, getDefaultFontSize, getDefaultFontWeight, getMinContrast, getMonoFont, setDefaultFontSize, setDefaultFontWeight, setMonoFont, setXtermTheme } from './pane-theme.js';
 
 /* The glyph-atlas counters behind attachWebgl and redrawGlyphs. They are per
@@ -67,13 +67,11 @@ export class Pane {
     // A reattached session brings its totals back with it, so the panel is
     // populated before this agent's next turn ever runs.
     this.usage = session.usage || null;
-    this.toolTrail = [];
     this.openCalls = []; // calls started and not yet reported back — tools run in parallel
     this.subagents = []; // Task calls: {desc, t, ms, done}
     this.planAsked = false; // plan mode was picked but could not be set, so it was asked for in words instead
     this.turnStartedAt = 0; // when the agent started working, 0 while it isn't
     this.waitingSince = 0; // when it started waiting on the user, 0 while it isn't
-    this.toolTrailSig = null; // what renderToolTrail last drew (pane-usage.js)
     /* on screen = this pane is in the grid the user is looking at. app.js
      * keeps it honest (setOnScreen, from syncRendererReclaim). Two things
      * read it: the settle-time scans below, which skip the header chips
@@ -121,19 +119,39 @@ export class Pane {
     // ('Opus') is refined to the resolved id ('Opus 4.8') on that first turn;
     // an agent launched on the account default has nothing to seed and still
     // fills in then.
-    const viaOr = !!(session.model && session.model.startsWith('or:'));
     // the harness this agent runs in: 'clean' (agent/clean.js), 'opencode' or
     // 'pi' — all three drop the Claude Code harness entirely, so they share
     // the same OpenRouter bookkeeping and differ only in their label
     this.harness = OpenRouterUI.harnessOf(session.model);
     this.viaClean = OpenRouterUI.isBare(session.model);
+    // …and which server serves it: any of the three can be pointed at the
+    // user's own endpoint instead of openrouter.ai (main/local.js), which is
+    // what every label below names and the reason nothing is billed
+    this.isLocal = OpenRouterUI.isLocal(session.model);
+    // …or OpenAI's own API (main/openai.js), the third upstream — billed per
+    // token to the user's own key, so unlike a local agent it does cost
+    this.isOpenAI = OpenRouterUI.isOpenAI(session.model);
+    // …or the Codex CLI on the ChatGPT subscription, which like a local agent
+    // carries no per-turn bill
+    this.isCodex = OpenRouterUI.isCodex(session.model);
+    // …or the Grok CLI on the X subscription, which carries none either
+    this.isGrok = OpenRouterUI.isGrok(session.model);
+    // …or the Kiro CLI, billed in Kiro credits
+    this.isKiro = OpenRouterUI.isKiro(session.model);
+    // …or the Cursor CLI, on the Cursor plan
+    this.isCursor = OpenRouterUI.isCursor(session.model);
     // the OpenRouter slug is also this pane's "not on the Anthropic quota"
     // flag, and the key into the catalog for its real context window
     this.orSlug = OpenRouterUI.slugOf(session.model);
     this.orCtx = 0; // filled from the catalog on the first panel render
     this.modelLabel = (session.model && prettyModelName(this.orSlug || session.model)) || '';
-    this.modelTip = this.viaClean ? `Model this agent runs — ${this.harness} agent, straight to OpenRouter`
-      : viaOr ? 'Model this agent runs, via OpenRouter' : 'Claude model for this agent';
+    // a local agent's labels name that host rather than OpenRouter
+    const upstream = this.isLocal ? (OpenRouterUI.localHost || 'your endpoint')
+      : this.isOpenAI ? 'OpenAI' : this.isCodex ? 'your ChatGPT subscription'
+        : this.isGrok ? 'your X subscription' : this.isKiro ? 'your Kiro plan'
+          : this.isCursor ? 'your Cursor plan' : 'OpenRouter';
+    this.modelTip = this.viaClean ? `Model this agent runs — ${this.harness} agent, straight to ${upstream}`
+      : 'Claude model for this agent';
 
     this.gitEl = elt('span', 'pane-git');
     this.gitEl.style.display = 'none';
@@ -300,24 +318,15 @@ export class Pane {
     this.toggleDictation = mic.toggle;
     this.stopDictation = mic.stop;
 
-    const btnFontDown = elt('button', 'pane-btn font-down');
-    btnFontDown.dataset.tip = 'Smaller text';
-    btnFontDown.innerHTML = icon('<path d="M5 12h14"/>');
-    btnFontDown.addEventListener('click', () => this.setFontSize(this.term.options.fontSize - 1));
-
-    const btnFontUp = elt('button', 'pane-btn font-up');
-    btnFontUp.dataset.tip = 'Larger text';
-    btnFontUp.innerHTML = icon('<path d="M12 5v14M5 12h14"/>');
-    btnFontUp.addEventListener('click', () => this.setFontSize(this.term.options.fontSize + 1));
-
     /* /clear: wipes the agent's conversation context without restarting the
-     * process. Hidden on the harnesses that have no such command — the clean
-     * agent (`oc:`), opencode and pi; an `or:` model runs inside Claude Code
-     * and takes it like any other. */
+     * process. Hidden on every bare harness — none of the three has such a
+     * command, whichever server it is pointed at. isBare, not a prefix test:
+     * the literal one this replaced knew only the OpenRouter spellings, so a
+     * local pane was offered a /clear that does nothing. */
     this.btnClear = elt('button', 'pane-btn clear');
     this.btnClear.dataset.tip = "Clear this agent's context (/clear)";
     this.btnClear.innerHTML = icon('<path d="M20 20H8.5L3.6 15a1.4 1.4 0 0 1 0-2L12.8 3.8a1.4 1.4 0 0 1 2 0l5.2 5.2a1.4 1.4 0 0 1 0 2L11.5 20"/><path d="M6.5 10.5l7 7"/>');
-    if (/^(oc|opencode|pi):/.test(this.session.model || '')) this.btnClear.style.display = 'none';
+    if (OpenRouterUI.isBare(this.session.model)) this.btnClear.style.display = 'none';
     this.btnClear.addEventListener('click', () => {
       if (this.exited) return;
       window.swarm.writeSession(this.session.id, '/clear\r');
@@ -351,13 +360,12 @@ export class Pane {
       this.requestClose();
     });
 
-    // one cluster in three groups — what the agent does, how big its text is,
-    // what happens to its window — told apart by hairlines rather than gaps
+    // one cluster in two groups — what the agent does, what happens to its
+    // window — told apart by a hairline rather than a gap
     const actions = document.createElement('span');
     actions.className = 'pane-actions';
     actions.append(
       this.btnClear, btnMic, elt('span', 'pane-actions-div'),
-      btnFontDown, btnFontUp, elt('span', 'pane-actions-div'),
       btnMax, this.btnSplitRight, this.btnSplitDown, this.btnClose
     );
 
@@ -401,9 +409,9 @@ export class Pane {
     this.termEl = elt('div', 'pane-term');
 
     // bottom panel: what this agent has spent and how full its context is.
-    // One row of capsules, each pill one reading — it wraps to a second line
-    // rather than truncate when the pane is too narrow to hold them side by
-    // side. Hidden entirely unless the option is on.
+    // One row of capsules, each pill one reading, and one row is all it ever
+    // is — a footer that wrapped stole a second row of terminal height from
+    // every pane in a grid. Hidden entirely unless the option is on.
     this.usageEl = elt('div', 'pane-usage');
     this.usageEl.style.display = 'none';
 
@@ -414,38 +422,46 @@ export class Pane {
     this.usageCtxEl = elt('span', 'pane-usage-ctx');
     const capCtx = elt('span', 'pane-usage-cap');
     capCtx.append(this.usageBarEl, this.usageCtxEl);
+    // Cursor writes no context size anywhere readable — no meter beats a fake one
+    if (this.isCursor) capCtx.style.display = 'none';
 
-    // spend: what it cost, and how much of the input the cache paid for
+    // spend: what it cost, how much of the input the cache paid for, and how
+    // fast it is generating. The speed rides here rather than in a capsule of
+    // its own because for a local agent — the one that has it — the spend
+    // beside it is always $0.00, and the pair reads as one "what this cost".
+    // Only the three SwarmEye harnesses report a speed (hooks.js swarmeyeTps),
+    // so on a Claude agent the reading and its divider stay hidden.
     this.usageCostEl = elt('span', 'pane-usage-cost');
     this.usageCacheEl = elt('span', 'pane-usage-cache');
+    this.usageTpsEl = elt('span', 'pane-usage-tps');
+    this.usageTpsDivEl = elt('span', 'pane-usage-div');
     this.usageCostCapEl = elt('span', 'pane-usage-cap');
-    this.usageCostCapEl.append(this.usageCostEl, elt('span', 'pane-usage-div'), this.usageCacheEl);
-
-    // the turn: the header dot's state repeated beside the clock it explains
-    // (pane-status syncStatus keeps both in step), then turns and the 5h share
-    this.usageDotEl = elt('span', 'pane-dot pane-usage-dot idle');
-    this.usageTurnsEl = document.createElement('span');
-    this.usageTimeEl = document.createElement('span');
-    this.usageShareEl = document.createElement('span');
-    const capRun = elt('span', 'pane-usage-cap pane-usage-run');
-    capRun.append(this.usageDotEl, this.usageTimeEl, this.usageTurnsEl, this.usageShareEl);
-
-    // the tool trail, opening the row's right half — the one place that says
-    // what the agent is doing right now, newest tool carrying the weight
-    this.usageToolsEl = elt('span', 'pane-usage-cap pane-usage-tools');
+    this.usageCostCapEl.append(this.usageCostEl, elt('span', 'pane-usage-div'), this.usageCacheEl,
+      this.usageTpsDivEl, this.usageTpsEl);
 
     // which upstream this agent talks to, left of the effort. Fixed at launch:
-    // main persists meta.model for OpenRouter agents alone, so the 'or:' prefix
-    // is the whole signal, and a restart builds a fresh Pane rather than
-    // mutating this one.
-    this.usageProviderEl = elt('span', 'pane-usage-provider', this.viaClean ? 'OpenRouter · ' + this.harness : viaOr ? 'OpenRouter' : 'Anthropic');
+    // main persists meta.model for non-Claude agents alone, so the prefix is
+    // the whole signal, and a restart builds a fresh Pane rather than mutating
+    // this one.
+    // a subscription names the CLI it is actually running in: its own one is
+    // 'Codex · subscription', the same subscription in opencode or pi reads
+    // 'ChatGPT · opencode' — the bill is the same, the harness is not
+    this.usageProviderEl = elt('span', 'pane-usage-provider', this.viaClean
+      ? (this.isCodex ? (this.harness === 'codex' ? 'Codex · subscription' : `ChatGPT · ${this.harness}`)
+        : this.isGrok ? (this.harness === 'grok' ? 'Grok · subscription' : `X · ${this.harness}`)
+        : this.isKiro ? 'Kiro · credits'
+        : this.isCursor ? 'Cursor · plan'
+        : `${this.isLocal ? 'Local' : this.isOpenAI ? 'OpenAI' : 'OpenRouter'} · ${this.harness}`)
+      : 'Anthropic');
     this.usageProviderEl.dataset.tip = this.viaClean
       // pi has no permission prompts at all — its author considers them
       // security theatre — so it runs unattended whatever the Options toggle
       // says, and the chip is where that is admitted
-      ? (this.harness === 'pi' ? 'pi agent — straight to OpenRouter, no Claude Code. Always auto: pi gates no tool calls'
-        : `${this.harness === 'clean' ? 'Clean' : this.harness} agent — straight to OpenRouter, no Claude Code`)
-      : viaOr ? 'Runs through OpenRouter' : 'Runs on Anthropic';
+      ? (this.harness === 'pi'
+        ? `pi agent — straight to ${upstream}, no Claude Code. Always auto: pi gates no tool calls`
+        : `${this.harness === 'clean' ? 'Clean' : this.harness} agent — straight to ${upstream}, `
+          + `no Claude Code${this.isLocal ? ', and nothing billed' : ''}`)
+      : 'Runs on Anthropic';
     this.usageEffortEl = elt('span', 'pane-usage-effort');
     this.usageModelEl = elt('span', 'pane-usage-model');
     this.usageModelEl.addEventListener('click', () => this.openModelPicker());
@@ -454,17 +470,12 @@ export class Pane {
     const usageRight = elt('span', 'pane-usage-cap pane-usage-right');
     usageRight.append(this.usageProviderEl, this.usageEffortEl, this.usageModelEl);
 
-    // the row's two halves: the readings on the left, what the agent is running
-    // on the right. Grouped so the right half still sits right when the tool
-    // trail is empty and hidden.
-    const usageEnd = elt('span', 'pane-usage-end');
-    usageEnd.append(this.usageToolsEl, usageRight);
     /* the equalizer opens the row, left of every reading — syncUsagePanel
      * (placeBusy, pane-usage.js) parks it back in the header while the panel
      * is switched off, so the busy signal is never lost with it */
     this.usageRowEl = elt('div', 'pane-usage-row');
     const usageRow = this.usageRowEl;
-    usageRow.append(capCtx, this.usageCostCapEl, capRun, usageEnd);
+    usageRow.append(capCtx, this.usageCostCapEl, usageRight);
     this.usageEl.append(usageRow);
 
     this.el.append(header, this.subheaderEl, this.searchEl, this.termEl, this.usageEl);
@@ -674,6 +685,19 @@ export class Pane {
       this.focus();
     });
 
+    // Cmd+V / Ctrl+V of a screenshot: xterm only takes text/plain, so an
+    // image clipboard would otherwise vanish. Capture so we beat xterm's
+    // textarea; text still goes through as a normal paste. Chromium does not
+    // always put the image on clipboardData.items, so an empty text paste
+    // asks main to read the native clipboard.
+    this.termEl.addEventListener('paste', (e) => {
+      if (this.exited) return;
+      if (e.clipboardData && e.clipboardData.getData('text/plain')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      this.pasteClipboardImage();
+    }, true);
+
     // right-click pastes (the Windows Terminal convention): a pane has no
     // context menu of its own for it to compete with, and the selection is
     // left alone so Ctrl+C still copies it
@@ -856,6 +880,26 @@ export class Pane {
       this[flag] = true;
       if (skipPermissions) window.swarm.writeSession(this.session.id, '\r');
     }
+  }
+
+  /* Close Claude Code's own git-diff sidebar, once per pane.
+   *
+   * That panel takes the right half of the terminal, and 2.1.263 offers no
+   * settings key, env var or flag for it — verified against the binary: the
+   * state behind it (`diffPanelVisible`, `shouldAutoOpenDiffSidebar`) is
+   * internal and `/diff` is the only switch. So this types that command, and
+   * only when the footer says the panel is open: "/diff to hide diff" is the
+   * hint claude prints while it is up (there is no "to show" counterpart), so
+   * the read is what makes a blind toggle impossible. Once per pane, at the
+   * start — a `/diff` the user runs later is theirs to keep.
+   *
+   * claude alone draws it; the bare harnesses have no such panel and never
+   * print the hint, so no provider check is needed beyond the string. */
+  closeDiffPanel(lines = this.tailLines(30)) {
+    if (this.exited || this.diffPanelHandled || claudeDiffPanel) return;
+    if (!/\/diff to hide diff/.test(lines.join('\n'))) return;
+    this.diffPanelHandled = true;
+    window.swarm.writeSession(this.session.id, '/diff\r');
   }
 
   /* ---- claude permission mode ---- */
@@ -1179,10 +1223,12 @@ export class Pane {
   }
 
   /* The settle-time buffer scan. One tail read feeds all of it (tailLines is
-   * the expensive part), but only two of the five have to run for a pane the
+   * the expensive part), but only three of the six have to run for a pane the
    * user cannot see: auto-accept, because a dialog nobody clears leaves that
-   * agent blocked in a workspace nobody is looking at, and the prompt options,
-   * because the bell offers its ✓/✕ buttons from anywhere. The three header
+   * agent blocked in a workspace nobody is looking at, the prompt options,
+   * because the bell offers its ✓/✕ buttons from anywhere, and the diff
+   * sidebar, which eats half of a terminal whether or not it is on screen.
+   * The three header
    * chips paint a pane that is off screen, so they wait for it to come back —
    * setOnScreen runs the scan once on the way in. */
   scanBuffer() {
@@ -1196,6 +1242,7 @@ export class Pane {
       this.chipsStale = true;
     }
     this.autoAcceptDialogs(lines);
+    this.closeDiffPanel(lines);
     this.refreshPromptOptions(lines);
   }
 
@@ -1262,10 +1309,27 @@ export class Pane {
   /* The clipboard into the agent, for the two paste routes the browser does
    * not serve by itself (right-click, Shift+Insert). term.paste, not a raw
    * write: it brackets the text when the TUI asked for bracketed paste, which
-   * is what makes a multi-line paste arrive as one block. */
+   * is what makes a multi-line paste arrive as one block. An image clipboard
+   * has no text — write it to disk and paste the path, same as a file drop. */
   pasteClipboard() {
     if (this.exited) return;
-    window.swarm.readText().then((text) => { if (text) this.term.paste(text); });
+    window.swarm.readText().then((text) => {
+      if (text) { this.term.paste(text); return; }
+      this.pasteClipboardImage();
+    });
+  }
+
+  pasteClipboardImage() {
+    if (this.exited) return;
+    window.swarm.attachImage().then((res) => {
+      if (this.exited) return;
+      if (!res || !res.ok) {
+        if (res && res.reason && res.reason !== 'no image') toast('could not attach that image: ' + res.reason);
+        return;
+      }
+      const p = res.path;
+      this.term.paste((/\s/.test(p) ? `"${p}"` : p) + ' ');
+    });
   }
 
   focus() {
@@ -1306,7 +1370,6 @@ export class Pane {
     clearTimeout(this.idleTimer);
     clearTimeout(this.modeTimer);
     livePanes.delete(this);
-    Pane.syncUsagePanelTicker(); // the last panel closing stops the shared beat
     this.observer.disconnect();
     // the webgl addon's dispose can throw (upstream bug) — detach it first
     // and never let any teardown error keep the pane element on screen
@@ -1395,13 +1458,13 @@ Pane.setAutoOrganize = setAutoOrganize;
  * the middle of a buffer scan */
 Pane.setSkipPermissions = setSkipPermissions;
 
+/* and for "Claude diff sidebar" — read by closeDiffPanel in the same buffer
+ * scan, so it cannot be an IPC round trip either */
+Pane.setClaudeDiffPanel = setClaudeDiffPanel;
+
 /* same pattern again, for the bottom cost & context panel — the caller
  * re-syncs already-open panes (which also refits their terminals) */
 Pane.setShowUsagePanel = setShowUsagePanel;
-
-/* app.js hands over each usage poll: the 5-hour window is what every pane's
- * "≈x% of 5h" share is measured against */
-Pane.setUsageWindow = setUsageWindow;
 
 // exposed so the task board can build its starting-mode picker from the
 // same single source of truth as the per-pane mode dropdown

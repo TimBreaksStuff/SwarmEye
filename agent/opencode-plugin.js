@@ -60,6 +60,14 @@ function appendTranscript(info, text) {
   if (!transcriptPath) return;
   const t = info.tokens || {};
   const cache = t.cache || {};
+  const out = (t.output || 0) + (t.reasoning || 0);
+  // the panel's t/s reading. opencode owns the HTTP call, so a local server's
+  // own timings never reach here — this is wall-clock over the whole message
+  // (prompt processing and tool gaps inside it included), which reads lower
+  // than the decode rate the clean agent gets from llama.cpp
+  const time = info.time || {};
+  const ms = time.completed && time.created ? time.completed - time.created : 0;
+  const tps = ms > 0 && out > 0 ? Math.round((out / (ms / 1000)) * 10) / 10 : 0;
   const entry = {
     type: "assistant",
     timestamp: new Date().toISOString(),
@@ -71,9 +79,10 @@ function appendTranscript(info, text) {
       content: text ? [{ type: "text", text }] : [],
       usage: {
         input_tokens: t.input || 0,
-        output_tokens: (t.output || 0) + (t.reasoning || 0),
+        output_tokens: out,
         cache_read_input_tokens: cache.read || 0,
         cache_creation_input_tokens: cache.write || 0,
+        ...(tps > 0 ? { swarmeye_tps: tps, swarmeye_tps_wall: true } : {}),
       },
     },
   };

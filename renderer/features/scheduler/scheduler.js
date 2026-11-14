@@ -43,10 +43,10 @@ const sessionStarted = new Set(); // sessionId — its SessionStart hook has arr
 let usageSnapshot = null;
 let schedulerRunning = false;
 let schedulerQueued = false;
-export const TASK_INJECT_SETTLE_MS = 500; // grace after SessionStart for the mode footer to draw
+const TASK_INJECT_SETTLE_MS = 500; // grace after SessionStart for the mode footer to draw
 export const TASK_INJECT_FALLBACK_MS = 5000; // covers sessions whose hooks never fire
 export const TASK_SUBMIT_DELAY_MS = 150; // gap before Enter so it lands as its own keystroke, not part of a pasted chunk
-export const TASK_MODEL_SETTLE_MS = 600; // grace for the "/model"/"/effort"/"/focus" confirmation line to print before the prompt follows
+const TASK_MODEL_SETTLE_MS = 600; // grace for the "/model"/"/effort"/"/focus" confirmation line to print before the prompt follows
 const DEFAULT_MODE_TRIES = 3; // Shift+Tab laps allowed before giving up on the Options default mode
 const DEFAULT_MODE_RETRY_MS = 1500; // gap between those laps — also the window autoAcceptDialogs needs to clear a blocking dialog
 const CLAUDE_READY_TIMEOUT_MS = 90000; // how long the mode cycler waits for a SessionStart before cycling blind (hookless sessions)
@@ -63,7 +63,7 @@ const INJECT_POLL_MS = 200;
  * running and that Stop lands *after* the prompt is in, where a task reads it
  * as its own completion and 'close on complete' kills the agent mid-work.
  * Waiting the injections out is what keeps the two apart. */
-export async function waitForInjectionsToSettle(pane) {
+async function waitForInjectionsToSettle(pane) {
   const deadline = Date.now() + INJECT_QUIET_MAX_MS;
   let quietSince = Date.now();
   while (Date.now() < deadline) {
@@ -178,7 +178,7 @@ export async function startManualSession(sessionId) {
   // named levels already went in as a --effort launch flag (addAgent) —
   // only ultracode/auto, which the flag can't express, are typed here
   const effort = launch && (launch.effort === 'ultracode' || launch.effort === 'auto')
-    && !String(launch.model || '').startsWith('or:') ? launch.effort : null;
+    && !OpenRouterUI.isOpenRouter(launch.model) ? launch.effort : null;
   const wantFocus = launch ? launch.focus : null;
   if (startMode === 'default' && !effort && wantFocus === null) return;
   for (let waited = 0; !sessionStarted.has(sessionId) && waited < CLAUDE_READY_TIMEOUT_MS; waited += 500) {
@@ -257,7 +257,7 @@ export function noteStartFailure(task) {
   return false;
 }
 
-export function clearStartFailures(taskId) {
+function clearStartFailures(taskId) {
   startFailures.delete(taskId);
   givenUp.delete(taskId);
 }
@@ -352,7 +352,8 @@ export async function startTask(task, { notify = false } = {}) {
     const res = await window.swarm.createSession(task.workspaceId, 100, 30, modelArg, task.role || undefined, effortArg);
     if (!res.ok) {
       if (notify) {
-        ctx.toast(res.reason === 'cap' ? `limit of ${maxAgents} sessions reached — task left pending` : 'could not start task: ' + res.reason);
+        ctx.toast(res.reason === 'cap' ? `limit of ${maxAgents} sessions reached — task left pending`
+          : OpenRouterUI.launchRefusal(res.reason) || 'could not start task: ' + res.reason);
       }
       return null; // stays pending either way
     }
@@ -535,7 +536,7 @@ export function startRepeat(task) {
   });
 }
 
-export const boardHandlers = {
+const boardHandlers = {
   onCreate: createTask,
   onStart(id) {
     const task = ctx.state.tasks.find((t) => t.id === id);

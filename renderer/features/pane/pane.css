@@ -11,20 +11,22 @@
   position: relative;
   z-index: 1;
   flex: 1;
+  /* a flex item's automatic minimum is its content's min-content width, so
+   * without this the grid can refuse to give up the width the preview dock or
+   * the notification panel asks for, and the whole row overflows sideways */
+  min-width: 0;
   min-height: 0;
   padding: 24px;
 }
+/* flush means flush: no gap on any side, so the grid ends where the window
+ * does. There used to be a 10px sliver kept at the bottom and the right with
+ * two or more panes, to give the last row's amber "attn" glow somewhere to
+ * fall — it read as a strip of background under the panes. The border that
+ * carries the same signal is drawn inside the pane's own box and is still
+ * there at the window edge; the rule further down turns the glow inwards so
+ * a flush pane keeps it too. */
 #grid-wrap.no-pane-gap {
   padding: 0;
-}
-/* a lone pane has nothing below or beside it to be flush against; two or
- * more panes need a sliver of bottom/right padding or the last row's or
- * column's border — amber "attn" ring included — renders flush against the
- * window edge and disappears */
-#grid-wrap.no-pane-gap:has(#grid .pane ~ .pane),
-#grid-wrap.no-pane-gap:has(#grid .grid-row ~ .grid-row) {
-  padding-bottom: 10px;
-  padding-right: 10px;
 }
 
 #grid {
@@ -223,9 +225,12 @@
 
 /* bottom panel: this agent's context fill, spend and burn (⌨ Options).
    One row of pills — each capsule is one reading, grouped so the row can be
-   scanned in five stops rather than eleven. */
+   scanned in three stops rather than eleven. */
 .pane-usage {
   flex: none;
+  /* the readings drop out by pane width, not window width — a pane in a 2x2
+     grid is half as wide as the window that holds it */
+  container-type: inline-size;
   padding: 6px 8px 7px;
   border-top: 1px solid var(--border);
   background: color-mix(in srgb, var(--text) 2%, transparent);
@@ -235,14 +240,17 @@
   user-select: none;
 }
 
-/* it wraps rather than truncates: a pane in a 2x2 grid is half as wide as the
-   row wants, and a reading that silently disappears is worse than a second line */
+/* one row, always: it used to wrap when the pane was too narrow, and that
+   second line cost every pane in the grid another row of terminal. Now the
+   quieter readings drop out by width (the container queries at the end of this
+   group) and what is left never wraps. */
 .pane-usage-row {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 5px;
   min-width: 0;
+  overflow: hidden;
   white-space: nowrap;
 }
 
@@ -257,8 +265,8 @@
   background: color-mix(in srgb, var(--text) 6%, transparent);
 }
 
-/* the hairline inside the spend pill, between what it cost and what the cache
-   saved — one pill, two readings */
+/* the hairline inside the spend pill, between what it cost, what the cache
+   saved and how fast it generates — one pill, up to three readings */
 .pane-usage-div {
   width: 1px;
   height: 11px;
@@ -293,54 +301,31 @@
 .pane-usage-cost { color: var(--text2); }
 /* the cache share is the one reading that is good news when it is high */
 .pane-usage-cache { color: var(--ok); }
-
-/* the turn pill: dot, clock, turns, share — read as one sentence, so the
-   parts after the dot are joined by middots rather than spaced apart */
-.pane-usage-run { gap: 5px; }
-.pane-usage-run > span + span::before {
-  content: '·';
-  margin-right: 5px;
-  color: var(--faint);
-}
-.pane-usage-run > .pane-usage-dot + span::before { content: none; }
-.pane-usage-dot { box-shadow: none; }
-
-/* the row's right half: the trail and what the agent runs on, pushed to the
-   edge together and wrapping as one group */
-.pane-usage-end {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 5px;
-  min-width: 0;
-  margin-left: auto;
-}
-
-.pane-usage-tools {
-  gap: 5px;
-  overflow: hidden;
-}
-.pane-usage-tool {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-/* the newest call is the one the agent is in — the older two are context.
-   It is also the one that must survive a narrow pane: every tool here is an
-   overflow:hidden flex item, so it may shrink to nothing while the arrows,
-   which have no overflow of their own, keep their full width. A footer left
-   showing a row of bare arrows is what that looks like. The older two give
-   way first; the tool being run right now does not shrink at all. */
-.pane-usage-tool.now { color: var(--text2); flex: none; }
-.pane-usage-arrow { color: var(--faint); }
+/* generation speed — a local agent's only performance number, so it carries
+   the accent rather than sitting in the same grey as the spend beside it */
+.pane-usage-tps { color: var(--accent); }
 
 /* provider / effort / model: the only capsule drawn rather than filled, so the
-   row ends on an outline the way the design's does */
+   row ends on an outline the way the design's does. It rides the right edge on
+   its own — the readings are the left half, what the agent runs on is the right */
 .pane-usage-right {
   gap: 7px;
   background: none;
   border: 1px solid var(--border2);
   padding: 3px 9px;
+  flex: none;
+  margin-left: auto;
+}
+
+/* narrow pane: the row still has to be one row, so the readings give way from
+   the quietest outwards rather than wrap. The context meter, the spend and the
+   model stay to the last — they are why the panel is on. */
+@container (max-width: 420px) {
+  .pane-usage-provider { display: none; }
+}
+@container (max-width: 340px) {
+  .pane-usage-cache,
+  .pane-usage-cost + .pane-usage-div { display: none; }
 }
 
 /* the model is the loudest thing in its pill; effort and provider frame it */
@@ -1185,6 +1170,15 @@
 
 .pane.attn.focused {
   box-shadow: 0 0 18px 2px var(--accent-glow);
+}
+
+/* with the pane gap off the outer glow falls outside the window on the last
+ * row and the last column, where there is nothing left to light. The same
+ * glow turned inward lands on the pane itself, so a pane against the edge
+ * signals as loudly as one in the middle. */
+#grid-wrap.no-pane-gap .pane.attn,
+#grid-wrap.no-pane-gap .pane.attn.focused {
+  box-shadow: inset 0 0 18px -4px var(--accent-glow), 0 0 18px 2px var(--accent-glow);
 }
 
 /* how long it has been blocked. Amber — "this needs a human" — and clickable,

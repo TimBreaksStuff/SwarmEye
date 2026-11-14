@@ -209,5 +209,8 @@ export const Preview = (() => {
     webEl.addEventListener('did-finish-load', () => setMessage(''));
   }
 
-  return { init, setWorkspace, onAgentDone };
+  // the rail's per-workspace menu item: opening an open dock would close it
+  const open = () => { if (el.hidden) toggle(true); };
+
+  return { init, setWorkspace, open, onAgentDone };
 })();

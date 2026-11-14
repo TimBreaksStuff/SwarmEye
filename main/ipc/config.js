@@ -8,6 +8,12 @@ const { app, ipcMain } = require('electron');
 const config = require('../config');
 const template = require('../template');
 const providers = require('../providers');
+const local = require('../local');
+const openai = require('../openai');
+const codex = require('../codex');
+const grok = require('../grok');
+const kiro = require('../kiro');
+const cursor = require('../cursor');
 
 module.exports = function register(deps) {
   const { ptys, projectArchive } = deps;
@@ -45,6 +51,25 @@ module.exports = function register(deps) {
       // crosses IPC (providers.js)
       openrouterModels: providers.catalog(),
       openrouterConfigured: providers.hasKey(),
+      // the same for the user's own endpoint (main/local.js) — its URL is
+      // shown in Options, its key stays in main
+      localModels: local.catalog(),
+      localConfigured: local.configured(),
+      // and for OpenAI's own API (main/openai.js) — the key never crosses
+      openaiModels: openai.catalog(),
+      openaiConfigured: openai.configured(),
+      // and the Codex CLI's own catalog (main/codex.js) — no credential here
+      // at all: `codex login` owns the ChatGPT session
+      codexModels: codex.catalog(),
+      // and the Grok CLI's, the same shape and for the same reason:
+      // `grok login` owns the x.ai subscription session
+      grokModels: grok.catalog(),
+      // and the Kiro CLI's — `kiro-cli login` owns that session
+      kiroModels: kiro.catalog(),
+      // and the Cursor CLI's — `cursor-agent login` owns that session
+      cursorModels: cursor.catalog(),
+      // the URL is not a secret and the pane chip names the host it talks to
+      localBaseUrl: local.baseUrl(),
     };
   });
 

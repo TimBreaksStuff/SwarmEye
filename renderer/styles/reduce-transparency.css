@@ -30,7 +30,6 @@
  * them, which under Native Apple style is the desktop. */
 :root[data-reduce-transparency="on"][data-native="on"] #kbd-pop,
 :root[data-reduce-transparency="on"][data-native="on"] #kbd-shortcuts-pop,
-:root[data-reduce-transparency="on"][data-native="on"] #palette-pop,
 :root[data-reduce-transparency="on"][data-native="on"] #notif-panel,
 :root[data-reduce-transparency="on"][data-native="on"] #board-category-pop,
 :root[data-reduce-transparency="on"][data-native="on"] #rail-menu,

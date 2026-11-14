@@ -20,7 +20,6 @@ import { IS_MAC, modHeld } from '../../lib/keys.js';
 import { toast } from '../../lib/toast.js';
 import { Pane } from '../pane/index.js';
 import { Board } from '../board/board.js';
-import { Palette } from '../palette/palette.js';
 
 /* Everything a key press can reach. app.js hands it over because app.js is
  * where the state and the agent lifecycle live; the escapable list is passed
@@ -40,7 +39,7 @@ export function focusedPane() {
     : ctx.grid.panes[0] || null;
 }
 
-export function cycleAgent(dir) {
+function cycleAgent(dir) {
   const n = ctx.grid.panes.length;
   if (!n) return;
   const cur = focusedPane();
@@ -87,7 +86,6 @@ export function isShortcut(e) {
   if (e.code === 'KeyX' && !e.shiftKey) return true;
   if (e.code === 'KeyT' && !e.shiftKey) return true;
   if (e.code === 'KeyR' && !e.shiftKey) return true;
-  if (e.code === 'KeyK' && !e.shiftKey) return true;
   if (e.code === 'Period' && !e.shiftKey) return true;
   if (!e.shiftKey) return false;
   return e.code === 'KeyM' || e.code === 'KeyF' || e.code === 'KeyG' || e.code === 'KeyB'
@@ -115,7 +113,7 @@ async function focusLongestWaiting() {
   pane.focus();
 }
 
-export function handleShortcut(e) {
+function handleShortcut(e) {
   if (!isShortcut(e)) return false;
 
   if (e.key === 'Tab') {
@@ -131,7 +129,6 @@ export function handleShortcut(e) {
   if (e.key === '0' && !e.shiftKey) { if (focused) focused.setFontSize(Pane.DEFAULT_FONT_SIZE); return true; }
 
   if (e.code === 'Period' && !e.shiftKey) { focusLongestWaiting(); return true; }
-  if (e.code === 'KeyK' && !e.shiftKey) { Palette.toggle(); return true; }
   if (e.code === 'KeyN' && !e.shiftKey) { ctx.newAgentShortcut(); return true; }
   if (e.code === 'KeyM' && !e.shiftKey) { ctx.cloneActiveAgent(); return true; }
   if (e.code === 'KeyX' && !e.shiftKey) { if (focused) focused.requestClose(); return true; }

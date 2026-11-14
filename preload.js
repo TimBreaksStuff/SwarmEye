@@ -11,11 +11,19 @@ contextBridge.exposeInMainWorld('swarm', {
   reorderWorkspaces: (ids) => ipcRenderer.invoke('workspace:reorder', ids),
   renameWorkspace: (id, name) => ipcRenderer.invoke('workspace:rename', { id, name }),
   selectWorkspace: (id) => ipcRenderer.invoke('workspace:select', id),
+  openWorkspaceFolder: (id) => ipcRenderer.invoke('workspace:open-folder', id),
   addWorkspaceCategory: (id, name) => ipcRenderer.invoke('workspace:add-category', { id, name }),
   removeWorkspaceCategory: (id, name) => ipcRenderer.invoke('workspace:remove-category', { id, name }),
   // the workspace notebook — main resolves the file from the id
   resolvePreview: (workspaceId, preferred) => ipcRenderer.invoke('preview:resolve', { workspaceId, preferred }),
   stopPreview: (workspaceId) => ipcRenderer.invoke('preview:stop', { workspaceId }),
+  // the file explorer dock — paths are workspace-relative, main fences them in
+  listDir: (workspaceId, rel) => ipcRenderer.invoke('files:list', { workspaceId, rel }),
+  readFile: (workspaceId, rel) => ipcRenderer.invoke('files:read', { workspaceId, rel }),
+  writeFile: (workspaceId, rel, text, mtimeMs, force) =>
+    ipcRenderer.invoke('files:write', { workspaceId, rel, text, mtimeMs, force }),
+  createEntry: (workspaceId, dirRel, name, kind) =>
+    ipcRenderer.invoke('files:create', { workspaceId, dirRel, name, kind }),
   setAutoUsageLimit: (n) => ipcRenderer.invoke('config:set-auto-usage-limit', n),
   setSkipPermissions: (on) => ipcRenderer.invoke('config:set-skip-permissions', on),
   setWorktrees: (on) => ipcRenderer.invoke('config:set-worktrees', on),
@@ -46,6 +54,7 @@ contextBridge.exposeInMainWorld('swarm', {
   createSession: (workspaceId, cols, rows, model, role, effort, scope) =>
     ipcRenderer.invoke('session:create', { workspaceId, cols, rows, model, role, effort, scope }),
   listWorkspaceFiles: (id) => ipcRenderer.invoke('workspace:files', id),
+  attachImage: () => ipcRenderer.invoke('attach:image'),
   // the areas a workspace's .swarmeye/areas.json carves it into, for scoping
   listAreas: (id) => ipcRenderer.invoke('areas:read', id),
   listRoles: () => ipcRenderer.invoke('roles:list'),
@@ -117,7 +126,37 @@ contextBridge.exposeInMainWorld('swarm', {
   openrouterClearKey: () => ipcRenderer.invoke('openrouter:clear-key'),
   openrouterRefresh: () => ipcRenderer.invoke('openrouter:refresh'),
   openrouterSpend: () => ipcRenderer.invoke('openrouter:spend'),
-  openrouterSetAlts: (list) => ipcRenderer.invoke('openrouter:set-alts', list),
+  localStatus: () => ipcRenderer.invoke('local:status'),
+  localSetEndpoint: (url, key, ctx) => ipcRenderer.invoke('local:set-endpoint', url, key, ctx),
+  localClear: () => ipcRenderer.invoke('local:clear'),
+  localRefresh: () => ipcRenderer.invoke('local:refresh'),
+  openaiStatus: () => ipcRenderer.invoke('openai:status'),
+  openaiSetKey: (key) => ipcRenderer.invoke('openai:set-key', key),
+  openaiClearKey: () => ipcRenderer.invoke('openai:clear-key'),
+  openaiRefresh: () => ipcRenderer.invoke('openai:refresh'),
+  codexStatus: () => ipcRenderer.invoke('codex:status'),
+  codexRefresh: () => ipcRenderer.invoke('codex:refresh'),
+  codexClear: () => ipcRenderer.invoke('codex:clear'),
+  grokStatus: () => ipcRenderer.invoke('grok:status'),
+  grokRefresh: () => ipcRenderer.invoke('grok:refresh'),
+  grokClear: () => ipcRenderer.invoke('grok:clear'),
+  grokUsage: () => ipcRenderer.invoke('grok:usage'),
+  kiroStatus: () => ipcRenderer.invoke('kiro:status'),
+  kiroRefresh: () => ipcRenderer.invoke('kiro:refresh'),
+  kiroClear: () => ipcRenderer.invoke('kiro:clear'),
+  cursorStatus: () => ipcRenderer.invoke('cursor:status'),
+  cursorRefresh: () => ipcRenderer.invoke('cursor:refresh'),
+  cursorClear: () => ipcRenderer.invoke('cursor:clear'),
+  // the Telegram bridge: the token goes up and never comes back down
+  telegramStatus: () => ipcRenderer.invoke('telegram:status'),
+  telegramSetToken: (token) => ipcRenderer.invoke('telegram:set-token', token),
+  telegramSetEnabled: (on) => ipcRenderer.invoke('telegram:set-enabled', on),
+  telegramClear: () => ipcRenderer.invoke('telegram:clear'),
+  telegramTest: () => ipcRenderer.invoke('telegram:test'),
+  // the chat's /new: main asks { reqId, workspaceId, text }, the renderer
+  // answers { reqId, sessionId } or { reqId, reason }
+  onTelegramSpawn: (cb) => ipcRenderer.on('telegram:spawn', (e, p) => cb(p)),
+  telegramSpawned: (res) => ipcRenderer.send('telegram:spawned', res),
 
   getAppVersion: () => ipcRenderer.invoke('app:version'),
   checkUpdate: () => ipcRenderer.invoke('update:check'),

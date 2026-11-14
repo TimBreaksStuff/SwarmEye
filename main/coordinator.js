@@ -140,4 +140,4 @@ async function split(text, workspaceName) {
   return { ok: true, items, cost: plan.cost };
 }
 
-module.exports = { split, MAX_SUBTASKS };
+module.exports = { split };

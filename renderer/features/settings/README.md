@@ -7,6 +7,12 @@ owns are mirrored into the renderer modules that need them
 (`Pane.setSkipPermissions`, …) rather than read back over IPC — a per-keystroke
 `getConfig()` is never the answer.
 
+Its sections, in order: Appearance, Agents & panes, Defaults for new tasks,
+Notifications, Setup, **Model providers** — the last one holding every row that
+gives agents a model to run on (OpenRouter key, local endpoint, OpenAI key,
+Codex CLI, Grok CLI, Kiro CLI, Cursor CLI), each with a `.opt-err` line under it for its failure or
+its sign-in instruction.
+
 `settings.css` carries **both** halves — `app.css`'s and `chrome-clean.css`'s —
 which is why it is linked *after* `chrome-clean.css` rather than before.
 
@@ -27,5 +33,5 @@ shell before any module runs.
 
 ## How to test
 
-The gear, or `Ctrl+K → Options`. Flip an option, restart the app, and check
+The gear. Flip an option, restart the app, and check
 it stuck. Every theme must clear WCAG AA on text against `--bg`.

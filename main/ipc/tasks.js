@@ -9,6 +9,12 @@ const { ipcMain } = require('electron');
 const config = require('../config');
 const roles = require('../roles');
 const providers = require('../providers');
+const local = require('../local');
+const openai = require('../openai');
+const codex = require('../codex');
+const grok = require('../grok');
+const kiro = require('../kiro');
+const cursor = require('../cursor');
 const coordinator = require('../coordinator');
 const orchestrator = require('../orchestrator');
 const worktree = require('../worktree');
@@ -42,9 +48,14 @@ module.exports = function register(deps) {
       startMode: ['acceptEdits', 'plan', 'bypass'].includes(startMode) ? startMode : 'default',
       // Claude tiers or an OpenRouter value (providers.js) — including the
       // foreign harnesses, which session:create has always accepted and this
-      // silently rewrote to 'default', so a board task could never run one
-      model: (MODEL_FLAGS.includes(model) || providers.slugOf(model)
-        || providers.cleanSlugOf(model) || providers.isForeign(model)) ? model : 'default',
+      // silently rewrote to 'default', so a board task could never run one.
+      // The local endpoint's values (main/local.js) are on the same footing:
+      // without them a board task on a local model came back as a Claude
+      // agent billed to the account nobody picked.
+      model: (MODEL_FLAGS.includes(model) || providers.cleanSlugOf(model)
+        || providers.isForeign(model) || local.harnessOf(model)
+        || openai.slugOf(model) || codex.harnessOf(model) || grok.harnessOf(model) || kiro.slugOf(model)
+        || cursor.slugOf(model)) ? model : 'default',
       // the role preset the task's agent launches with — same table and same
       // check session:create applies, since it ends up in the same flag
       role: roles.has(role) ? role : '',

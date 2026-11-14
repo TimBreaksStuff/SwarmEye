@@ -1,14 +1,10 @@
 # `renderer/features/speech/`
 
-Push-to-talk dictation.
+Click-to-toggle dictation.
 
-Wires a button to the Whisper bridge in `main/speech.js`. Hold to talk, not a
-toggle: an app-wide mic left open listens to the room. Interim results show as
-they arrive, and the top match is never run for you — a mishearing would
-otherwise spawn or close an agent.
-
-The top bar's mic fills the command palette's box, so speech reaches every verb
-the palette already has without a second intent layer.
+Wires a button to the Whisper bridge in `main/speech.js`. Click to start,
+click again to stop; only one session runs app-wide at a time, and closing the
+pane that owns it releases the mic. Interim results show as they arrive.
 
 ## Files
 
@@ -16,11 +12,11 @@ the palette already has without a second intent layer.
 
 ## Public interface
 
-`Speech.wire(button, { interim, hold, onStart, onResult })`. A classic
-script.
+`Speech.wire(button, { interim, onStart, onResult, onEnd, onDouble })`. An ES
+module.
 
 ## How to test
 
-Run `scripts/setup-stt.sh` once, then hold the mic in the top bar and say
-"task board". The palette should fill in as you speak and need an explicit Enter
-to run.
+Run `scripts/setup-stt.sh` once, then click the mic in a pane's header and
+speak; each finished phrase is pasted at that agent's prompt. The new-task
+form's mic does the same into its description box.

@@ -3,7 +3,6 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { app } = require('electron');
-const config = require('./config');
 const { IS_WIN, exec } = require('./platform');
 
 const USAGE_URL = 'https://api.anthropic.com/api/oauth/usage';
@@ -99,10 +98,7 @@ function window(w) {
 const SNAPSHOT_FILE = () => path.join(app.getPath('userData'), 'usage-snapshot.json');
 
 function readSnapshot() {
-  try { return JSON.parse(fs.readFileSync(SNAPSHOT_FILE(), 'utf8')); } catch { /* see below */ }
-  // written by a version that still kept it in config.json — taken over once,
-  // so upgrading doesn't blank the widgets until the first live fetch lands
-  return config.load().lastUsageSnapshot || null;
+  try { return JSON.parse(fs.readFileSync(SNAPSHOT_FILE(), 'utf8')); } catch { return null; }
 }
 
 function writeSnapshot(snapshot) {

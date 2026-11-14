@@ -20,13 +20,10 @@
   <link rel="stylesheet" href="lib/tooltip.css" />
   <link rel="stylesheet" href="lib/toast.css" />
   <link rel="stylesheet" href="features/preview/preview.css" />
+  <link rel="stylesheet" href="features/explorer/explorer.css" />
   <link rel="stylesheet" href="features/board/board.css" />
   <link rel="stylesheet" href="features/skills/skills.css" />
   <link rel="stylesheet" href="features/update/update.css" />
-  <!-- the palette was never in app.css at all, so it has no chrome-clean half
-       to sit after: its whole look is this one sheet, and it stays ahead of
-       chrome-clean.css where its rules were written -->
-  <link rel="stylesheet" href="features/palette/palette.css" />
   <link rel="stylesheet" href="styles/chrome-clean.css" />
   <!-- These took BOTH halves — app.css's and chrome-clean's — so they are
        self-contained and belong after it rather than before. The first three
@@ -38,6 +35,7 @@
   <link rel="stylesheet" href="features/openrouter/openrouter.css" />
   <link rel="stylesheet" href="features/settings/settings.css" />
   <link rel="stylesheet" href="features/notifications/notifications.css" />
+  <link rel="stylesheet" href="features/telegram/telegram.css" />
   <!-- the lead-agent launch card carries its own flat-popover treatment, so it
        belongs after chrome-clean.css rather than in the block above -->
   <link rel="stylesheet" href="features/orchestrator/orchestrator.css" />
@@ -64,6 +62,11 @@
       </svg>
       <span class="logo-word">SWARM<span class="logo-eye">EYE</span></span>
     </div>
+    <!-- collapse/expand the left menu; the same state the "Small left menu"
+         checkbox in Options writes (settings.js owns it) -->
+    <button id="leftbar-toggle" aria-label="Toggle left menu" data-tip="Collapse or expand the left menu">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M9.5 4.5v15"/><path class="lt-fill" d="M9.5 4.5H5.5A2.5 2.5 0 0 0 3 7v10a2.5 2.5 0 0 0 2.5 2.5H9.5Z" fill="currentColor" stroke="none"/></svg>
+    </button>
     <div class="spacer"></div>
     <!-- centre zone: which workspace the + Agent button will land in -->
     <div id="topbar-ctx" hidden>
@@ -75,13 +78,16 @@
     <button id="update-pill" class="topbar-chip chip-accent" hidden></button>
     <!-- one segmented cluster: the secondary actions, one border -->
     <div id="topbar-actions">
-      <button id="voice-btn" data-palette-keep aria-label="Speak to the app" data-tip="Hold to speak to the app — dictation fills the command palette (Ctrl+K) while you hold the button">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4M9 21h6"/></svg>
-      </button>
       <button id="preview-btn" aria-label="Preview" data-tip="Preview — open a local dev server beside the grid">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="13" rx="2"/><path d="M9 20.5h6M12 17.5v3"/></svg>
       </button>
+      <button id="explorer-btn" aria-label="Files" data-tip="Files — browse and edit the workspace's files">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 19.5a1.8 1.8 0 0 0 1.8-1.8V8.8A1.8 1.8 0 0 0 20 7h-7.3a1.8 1.8 0 0 1-1.5-.8L10.3 5a1.8 1.8 0 0 0-1.5-.8H4A1.8 1.8 0 0 0 2.2 6v11.7a1.8 1.8 0 0 0 1.8 1.8Z"/></svg>
+      </button>
       <button id="notif-btn" aria-label="Notifications" data-tip="Notifications — what your agents did"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5v2M8.6 4.5h6.8l1.2 8 2 3.5H5.4l2-3.5 1.2-8Z"/><path d="M9.8 19.2a2.2 2.2 0 0 0 4.4 0"/></svg><span id="notif-n" hidden></span></button>
+      <!-- the Telegram bridge's on/off, beside the bell it mirrors; it stays
+           hidden until a bot token is saved (features/telegram/) -->
+      <div data-fragment="tg-btn"></div>
       <!-- Native Apple style only (settings.js unhides it): Auto / Light / Dark.
            Auto is what the option does on its own — follow System Settings —
            and the other two override it. One icon shows at a time, picked by
@@ -124,6 +130,7 @@
           <span class="u-track" id="usage-or-credits"><span class="u-fill"></span></span>
         </div>
       </div>
+      <div data-fragment="rail-usage-grok"></div>
       <div id="usage-gauges">
         <div class="gauge-box">
           <div class="gauge" id="gauge-5h">
@@ -191,11 +198,11 @@
     <div data-fragment="notif-panel"></div>
 
     <div data-fragment="preview"></div>
+
+    <div data-fragment="explorer"></div>
   </div>
 
   <div id="toast"></div>
-
-  <div data-fragment="palette-pop"></div>
 
   <div data-fragment="notif-pop"></div>
 

@@ -24,12 +24,14 @@ import { Scope } from '../scope/scope.js';
 const LAUNCH_COUNTS = [1, 2, 4, 6, 8, 10, 12];
 const LAUNCH_DEFAULT_COUNT = 4;
 
-/* provider is derived from the model value ('or:' prefix), never stored — a
+/* provider is derived from the model value's prefix, never stored — a
  * launch's model already says which provider it is, so Options keeps a single
  * defaultModel and the card just opens the right list */
 // labelled by who pays, like the model rows themselves — the value stays
 // 'claude', which is what fillModels and the launch path read
-const LAUNCH_PROVIDERS = [['claude', 'Anthropic Subscription'], ['openrouter', 'OpenRouter']];
+const LAUNCH_PROVIDERS = [['claude', 'Anthropic Subscription'], ['openrouter', 'OpenRouter'],
+  ['openai', 'OpenAI'], ['codex', 'ChatGPT Subscription'], ['grok', 'SuperGrok / X Premium'],
+  ['kiro', 'Kiro (AWS)'], ['cursor', 'Cursor'], ['local', 'Local endpoint']];
 const launchClaudeModels = () => MODELS.filter(([v]) => !OpenRouterUI.isOpenRouter(v));
 /* the catalog rows carry the bare slug, not a finished model value: which
  * harness it becomes is read from the Harness field at launch time, so
@@ -37,8 +39,41 @@ const launchClaudeModels = () => MODELS.filter(([v]) => !OpenRouterUI.isOpenRout
  * same) */
 const launchOrModels = () =>
   OpenRouterUI.models.map((m) => [m.id, m.id]);
+/* the user's own endpoint (main/local.js). Its rows carry bare ids too — the
+ * prefix is glued on at launch, exactly as the harness prefix is for an
+ * OpenRouter row, and it names a harness the same way: all three CLIs can be
+ * pointed at that endpoint (OpenRouterUI.withHarness). */
+const launchLocalModels = () =>
+  OpenRouterUI.localModels.map((m) => [m.id, m.id]);
+/* OpenAI's own API (main/openai.js). Bare ids again, but unlike the two above
+ * this provider names no harness: only the clean agent talks to
+ * api.openai.com, so the Harness field is hidden for it. */
+const launchOpenaiModels = () =>
+  OpenRouterUI.openaiModels.map((m) => [m.id, m.id]);
+/* the Codex CLI on the ChatGPT subscription (main/codex.js). Bare ids again,
+ * and no harness either — Codex *is* the harness. */
+const launchCodexModels = () =>
+  OpenRouterUI.codexModels.map((m) => [m.id, m.id]);
+/* the Grok CLI on the X subscription (main/grok.js) — the same again: bare
+ * ids, and Grok *is* the harness. */
+const launchGrokModels = () =>
+  OpenRouterUI.grokModels.map((m) => [m.id, m.id]);
+/* the Kiro CLI (main/kiro.js): bare ids, Kiro is the only harness */
+const launchKiroModels = () =>
+  OpenRouterUI.kiroModels.map((m) => [m.id, m.id]);
+/* the Cursor CLI (main/cursor.js): likewise */
+const launchCursorModels = () =>
+  OpenRouterUI.cursorModels.map((m) => [m.id, m.id]);
 const launchHarnesses = () =>
   OpenRouterUI.HARNESSES.map(([prefix, label]) => [prefix, label]);
+/* A subscription's three CLIs: its own in the clean agent's slot, then
+ * opencode and pi on logins of their own (OpenRouterUI.subHarnesses). */
+const launchSubHarnesses = (kind) =>
+  OpenRouterUI.subHarnesses(kind).map(([prefix, label]) => [prefix, label]);
+
+const HARNESS_TIP = 'Which CLI runs the model: clean is our own minimal agent, opencode and pi are their own TUIs. pi gates nothing by design — it is always auto.';
+const SUB_HARNESS_TIP = (own) => `Which CLI runs the model on this subscription: ${own} is the subscription's own CLI; `
+  + 'opencode and pi reach it on logins of their own (`opencode auth login`, /login inside pi). pi is always auto.';
 
 /* `wide` fields take two grid columns: a provider row and a model row both
  * name who is billed ("Anthropic Subscription: Sonnet"), which a 151px column
@@ -48,13 +83,13 @@ const launchHarnesses = () =>
  * to harness and effort. */
 const LAUNCH_FIELDS = [
   { key: 'provider', label: 'Provider', wide: true, table: () => LAUNCH_PROVIDERS },
-  // which CLI an OpenRouter model runs in — hidden while Provider is Claude.
+  // which CLI a non-Claude model runs in — hidden while Provider is Claude.
   // The tip rides the field, not the options: a native <select>'s rows can't
   // carry tooltip.js's data-tip, and pi's always-auto has to be said somewhere.
   {
     key: 'harness',
     label: 'Harness',
-    tip: 'Which CLI runs the OpenRouter model: clean is our own minimal agent, opencode and pi are their own TUIs. pi gates nothing by design — it is always auto.',
+    tip: HARNESS_TIP,
     table: () => launchHarnesses(),
   },
   { key: 'defaultModel', label: 'Model', wide: true, table: () => launchClaudeModels() },
@@ -227,44 +262,96 @@ export const Launcher = {
   applyModel(want) {
     this.syncProviders();
     const v = String(want || '');
-    const or = OpenRouterUI.isOpenRouter(v) && launchOrModels().length;
-    this.selects.provider.value = or ? 'openrouter' : 'claude';
-    /* a value saved before clean-everywhere ('or:') is a clean pick; a value
-     * with no prefix to read at all opens on the habit the + Agent menu
-     * remembers. The card only ever *reads* that habit — every field here is a
-     * one-off for this launch, so a pick made in it must not quietly change
-     * what Ctrl+N launches later. */
-    const prefix = (OpenRouterUI.HARNESSES.find(([p]) => v.startsWith(p)) || [])[0]
-      || (v.startsWith('or:') ? 'oc:' : OpenRouterUI.harnessPrefix());
+    const lm = OpenRouterUI.isLocal(v) && launchLocalModels().length;
+    const oai = !lm && OpenRouterUI.isOpenAI(v) && launchOpenaiModels().length;
+    const cdx = !lm && !oai && OpenRouterUI.isCodex(v) && launchCodexModels().length;
+    const grk = !lm && !oai && !cdx && OpenRouterUI.isGrok(v) && launchGrokModels().length;
+    const kir = !lm && !oai && !cdx && !grk && OpenRouterUI.isKiro(v) && launchKiroModels().length;
+    const cur = !lm && !oai && !cdx && !grk && !kir && OpenRouterUI.isCursor(v) && launchCursorModels().length;
+    const or = !lm && !oai && !cdx && !grk && !kir && !cur && OpenRouterUI.isOpenRouter(v) && launchOrModels().length;
+    this.selects.provider.value = lm ? 'local' : oai ? 'openai' : cdx ? 'codex'
+      : grk ? 'grok' : kir ? 'kiro' : cur ? 'cursor' : or ? 'openrouter' : 'claude';
+    /* a value with no harness prefix to read opens on the habit the + Agent
+     * menu remembers. The card only ever *reads* that habit — every field here
+     * is a one-off for this launch, so a pick made in it must not quietly
+     * change what Ctrl+N launches later. Both upstreams answer in the same
+     * three prefixes: harnessPrefixOf maps a local spelling back to the CLI
+     * the field offers. */
+    const prefix = OpenRouterUI.harnessPrefixOf(v) || OpenRouterUI.harnessPrefix();
     this.selects.harness.value = prefix;
-    this.fillModels(or ? OpenRouterUI.slugOf(v) : v);
+    this.fillModels(or || lm || oai || cdx || grk || kir || cur ? OpenRouterUI.slugOf(v) : v);
   },
 
   // the OpenRouter option is only offerable once a catalog exists (key saved)
   syncProviders() {
-    const opt = this.selects.provider.querySelector('option[value="openrouter"]');
-    opt.disabled = !launchOrModels().length;
+    this.selects.provider.querySelector('option[value="openrouter"]').disabled = !launchOrModels().length;
+    // and the local one only once an endpoint has answered with models
+    this.selects.provider.querySelector('option[value="local"]').disabled = !launchLocalModels().length;
+    // and OpenAI's only once its key has fetched a model list
+    this.selects.provider.querySelector('option[value="openai"]').disabled = !launchOpenaiModels().length;
+    // and Codex's only once its CLI has been asked for one (Options → Connect)
+    this.selects.provider.querySelector('option[value="codex"]').disabled = !launchCodexModels().length;
+    // and Grok's likewise
+    this.selects.provider.querySelector('option[value="grok"]').disabled = !launchGrokModels().length;
+    this.selects.provider.querySelector('option[value="kiro"]').disabled = !launchKiroModels().length;
+    this.selects.provider.querySelector('option[value="cursor"]').disabled = !launchCursorModels().length;
   },
 
-  /* the Model list follows the provider: Claude's fixed tiers, or the catalog
-   * (bare slugs — getSettings glues the harness prefix on). The Harness field
-   * only means anything on OpenRouter, and Effort greys out there — main drops
-   * the flag for those models (claudeBase). */
+  /* the Model list follows the provider: Claude's fixed tiers, or one of the
+   * two catalogs (bare slugs — getSettings glues the prefix on). The Harness
+   * field means something on both of those, and Effort greys out on both —
+   * main drops the flag for every non-Claude model (claudeBase). */
   fillModels(want) {
-    const or = this.selects.provider.value === 'openrouter';
+    const provider = this.selects.provider.value;
+    const or = provider === 'openrouter';
+    const lm = provider === 'local';
+    const oai = provider === 'openai';
+    const cdx = provider === 'codex';
+    const grk = provider === 'grok';
+    const kir = provider === 'kiro';
+    const cur = provider === 'cursor';
     const sel = this.selects.defaultModel;
     sel.textContent = '';
-    for (const [value, label] of (or ? launchOrModels() : launchClaudeModels())) sel.add(new Option(label, value));
+    const table = or ? launchOrModels() : lm ? launchLocalModels()
+      : oai ? launchOpenaiModels() : cdx ? launchCodexModels()
+        : grk ? launchGrokModels() : kir ? launchKiroModels()
+          : cur ? launchCursorModels() : launchClaudeModels();
+    for (const [value, label] of table) sel.add(new Option(label, value));
     if (want != null) sel.value = want;
     if (sel.selectedIndex < 0) sel.selectedIndex = 0;
-    // hidden, not disabled: a Claude launch has no harness to pick, and the
-    // grid drops the field entirely rather than leaving a greyed gap
-    this.selects.harness.parentElement.hidden = !or;
-    this.selects.harness.parentElement.parentElement.classList.toggle('has-harness', or);
+    // which CLIs this provider's models can run in: the three OpenRouter ones,
+    // or — on either subscription — that subscription's own CLI in place of
+    // the clean agent, since the clean agent has only an API key to offer and
+    // a subscription takes none
+    const sub = cdx ? 'codex' : grk ? 'grok' : null;
+    const harnessField = this.selects.harness.parentElement;
+    if (sub || or || lm) {
+      this.fillHarness(sub ? launchSubHarnesses(sub) : launchHarnesses());
+      harnessField.dataset.tip = sub ? SUB_HARNESS_TIP(sub) : HARNESS_TIP;
+    }
+    // hidden, not disabled: a Claude launch has no harness to pick, so the
+    // grid drops the field entirely rather than leaving a greyed gap. An
+    // OpenAI launch has none either — the clean agent is the only CLI that
+    // reaches api.openai.com
+    harnessField.hidden = !(or || lm || cdx || grk);
+    harnessField.parentElement.classList.toggle('has-harness', or || lm || cdx || grk);
     const effortField = this.selects.defaultEffort.parentElement;
-    this.selects.defaultEffort.disabled = or;
-    if (or) effortField.dataset.tip = 'effort is Claude-only — OpenRouter models ignore it';
+    this.selects.defaultEffort.disabled = or || lm || oai || cdx || grk || kir || cur;
+    if (or || lm || oai || cdx || grk || kir || cur) effortField.dataset.tip = 'effort is Claude-only — these models ignore it';
     else delete effortField.dataset.tip;
+  },
+
+  /* The Harness field's rows, swapped when the provider changes which CLIs
+   * exist. Rebuilt rather than relabelled: the two tables share the prefixes
+   * ('oc:' is the upstream's own agent in both), so a pick survives a move
+   * between two providers that offer the same slot. */
+  fillHarness(table) {
+    const sel = this.selects.harness;
+    const keep = sel.value;
+    sel.textContent = '';
+    for (const [value, label] of table) sel.add(new Option(label, value));
+    sel.value = keep;
+    if (sel.selectedIndex < 0) sel.selectedIndex = 0;
   },
 
   /* what this workspace can be scoped to, once its areas and file list are
@@ -373,11 +460,27 @@ export const Launcher = {
   },
 
   getSettings() {
-    const or = this.selects.provider.value === 'openrouter';
+    const provider = this.selects.provider.value;
+    // the catalog rows are bare slugs — a prefix is what turns one into a
+    // launchable value, and it carries both halves of the pick: the harness
+    // chosen beside the model, on the server the model came from
+    // (main/providers.js for OpenRouter, main/local.js for the endpoint)
+    const id = this.selects.defaultModel.value;
+    // OpenAI names no harness, so its prefix is the whole value; the other two
+    // hand theirs to withHarness, which keeps each on the server it came from
+    // a subscription's value carries its harness the same way: 'codex:<slug>'
+    // is the Codex CLI itself, 'codex-pi:<slug>' the same subscription in pi
+    const model = provider === 'claude' ? id
+      : provider === 'openai' ? 'oai:' + id
+        : provider === 'kiro' ? 'kiro:' + id
+        : provider === 'cursor' ? 'cursor:' + id
+        : OpenRouterUI.withHarness(
+          (provider === 'local' ? 'lm:' : provider === 'codex' ? 'codex:'
+            : provider === 'grok' ? 'grok:' : 'oc:') + id,
+          this.selects.harness.value,
+        );
     return {
-      // the catalog rows are bare slugs — the harness prefix is what turns one
-      // into a launchable value (main/providers.js decodes it)
-      model: (or ? this.selects.harness.value : '') + this.selects.defaultModel.value,
+      model,
       effort: this.selects.defaultEffort.value,
       focus: this.selects.defaultFocus.value === 'on',
       startMode: this.selects.defaultStartMode.value,

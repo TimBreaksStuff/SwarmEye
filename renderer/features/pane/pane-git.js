@@ -122,8 +122,8 @@ Object.assign(Pane.prototype, {
    * env carries (main/providers.js). */
   openModelPicker() {
     if (this.detached) return; // a restart would reattach, ignoring the pick
-    if (!OpenRouterUI.models.length) {
-      toast('add an OpenRouter key in ⌨ Options to switch models');
+    if (!OpenRouterUI.hasBareModels()) {
+      toast('add an OpenRouter key, an OpenAI key or a local endpoint in ⌨ Options to switch models');
       return;
     }
     // whichever of the two spellings of the chip is the visible one
@@ -133,12 +133,17 @@ Object.assign(Pane.prototype, {
       // can read — resuming a Claude relaunch would `--continue` whatever
       // unrelated claude conversation this folder saw last, and switching
       // between clean/opencode/pi is just as much a different conversation
-      const was = OpenRouterUI.harnessOf(this.session.model);
-      const resume = !(OpenRouterUI.isBare(this.session.model) && OpenRouterUI.harnessOf(model) !== was);
+      // harnessKey, not harnessOf: the same CLI on the other upstream is a
+      // different conversation store too, so moving between them ends the
+      // conversation exactly as switching CLI does
+      const was = OpenRouterUI.harnessKey(this.session.model);
+      const resume = !(OpenRouterUI.isBare(this.session.model) && OpenRouterUI.harnessKey(model) !== was);
       this.handlers.onRestart(this, { resume, model });
-      // the Claude tiers only: OpenRouterUI.install appends the whole catalog
-      // to MODELS, and the menu lists that itself
-    }, { extra: MODELS.filter(([v]) => v !== 'default' && !/^o[rc]:/.test(v)) });
+      // the Claude tiers only: every installed catalog appends its own rows
+      // to MODELS, and the menu lists those itself. isBare, not a prefix
+      // test — the literal one this replaced knew only 'or:'/'oc:', so every
+      // other spelling was offered twice
+    }, { extra: MODELS.filter(([v]) => v !== 'default' && !OpenRouterUI.isBare(v)) });
   },
 
   /* ---- scope picker ---- */

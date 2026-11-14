@@ -2,8 +2,10 @@
      keyboard-shortcuts submenu. 260 lines of it, all of which used to sit in
      index.html.
 
-     The OpenRouter setup row lives in here too, inside Options → Setup. It is
-     part of the Options panel; openrouter.js only wires the controls. -->
+     The provider rows live in here too, in Options → Model providers — the
+     OpenRouter, local-endpoint and OpenAI keys and the Codex, Grok, Kiro and Cursor CLIs.
+     They are part of the Options panel; openrouter.js, codex.js, grok.js, kiro.js and cursor.js
+     only wire the controls. -->
 
 <template data-mount="kbd-pop">
 <div id="kbd-pop" hidden>
@@ -25,6 +27,11 @@
   <div class="kbd-row kbd-opt"><span>OpenRouter usage in the left menu</span>
     <span class="opt-ctl">
       <input type="checkbox" id="openrouter-usage-toggle" data-tip="Shows the OpenRouter Usage section below it — today's spend and the credits you have left. Needs a saved OpenRouter key; without one the section stays hidden whatever this says.">
+    </span>
+  </div>
+  <div class="kbd-row kbd-opt"><span>Grok usage in the left menu</span>
+    <span class="opt-ctl">
+      <input type="checkbox" id="grok-usage-toggle" data-tip="Shows the Grok Usage section under the OpenRouter one — what your grok sessions on this machine cost inside the current usage period, and the countdown to its reset. Needs a connected Grok catalog; without one the section stays hidden whatever this says.">
     </span>
   </div>
   <div class="kbd-row kbd-opt"><span>Menu bar size</span>
@@ -57,7 +64,7 @@
   </div>
   <div class="kbd-row kbd-opt" id="native-style-row" hidden><span>Native Apple style</span>
     <span class="opt-ctl">
-      <button id="native-style-restart" hidden data-tip="Relaunch SwarmEye now to apply the window frame">Restart</button>
+      <button id="native-style-restart" class="opt-btn-word" hidden data-tip="Relaunch SwarmEye now to apply the window frame">Restart</button>
       <input type="checkbox" id="native-style-toggle" data-tip="macOS look: the system font in the chrome and in agent panes, macOS greys, corner radii and controls, and a light/dark theme that follows System Settings. The window frame — traffic lights inside the top bar, a translucent sidebar — needs a restart.">
     </span>
   </div>
@@ -127,6 +134,11 @@
       <input type="checkbox" id="usage-panel-toggle" data-tip="Adds a panel to the bottom of every Claude pane: how full its context window is, what it has spent, cache hit rate, tokens per turn, how long the current turn has run, its share of the 5-hour limit and the last tools it used. Costs two rows of terminal height per pane.">
     </span>
   </div>
+  <div class="kbd-row kbd-opt"><span>Claude diff sidebar</span>
+    <span class="opt-ctl">
+      <input type="checkbox" id="claude-diff-toggle" data-tip="Claude Code opens its own live git-diff panel down the right side of the terminal, which costs a pane half its width. Off (the default) closes it with /diff once, as each agent starts. On leaves it to Claude Code. Either way a /diff you run yourself stands, and already-running agents are unaffected.">
+    </span>
+  </div>
   <div class="kbd-row kbd-opt"><span>Auto-organize agent windows</span>
     <span class="opt-ctl">
       <input type="checkbox" id="auto-organize-toggle" data-tip="On: new agents are laid out automatically. Off: place agents yourself with each pane's → and ↓ buttons.">
@@ -152,10 +164,10 @@
   </div>
   <div class="kbd-row kbd-opt"><span>New agent shortcut</span>
     <span class="opt-ctl">
-      <select id="newagent-provider-sel" data-tip="What Ctrl+N launches: ask each time whether the new agent runs on Claude or an OpenRouter model, or always use one of them. Only asked once an OpenRouter key is saved (Setup below) — without one, Ctrl+N launches Claude directly.">
+      <select id="newagent-provider-sel" data-tip="What Ctrl+N launches: ask each time whether the new agent runs on Claude or on one of the other providers, or always use one of them. Only asked once a key or endpoint is saved (Setup below) — without one, Ctrl+N launches Claude directly.">
         <option value="ask">ask every time</option>
         <option value="claude">Anthropic Subscription</option>
-        <option value="openrouter">OpenRouter</option>
+        <option value="openrouter">other providers</option>
       </select>
     </span>
   </div>
@@ -198,47 +210,117 @@
   <div class="kbd-row kbd-opt"><span>SwarmEye version</span>
     <span class="opt-ctl">
       <span id="update-status" class="stt-status"></span>
-      <button id="update-check-btn" data-tip="Ask GitHub now whether a newer SwarmEye has been released, instead of waiting for the six-hourly check">Check</button>
-      <button id="update-action-btn" hidden></button>
+      <button id="update-check-btn" class="opt-btn-word" data-tip="Ask GitHub now whether a newer SwarmEye has been released, instead of waiting for the six-hourly check">Check</button>
+      <button id="update-action-btn" class="opt-btn-word" hidden></button>
     </span>
   </div>
   <div class="kbd-row kbd-opt"><span>Dictation engine</span>
     <span class="opt-ctl">
       <span id="stt-status" class="stt-status">checking…</span>
-      <button id="stt-install-btn" data-tip="Downloads a local Whisper model (~465 MB, into WSL on Windows) — runs fully offline, nothing is uploaded">Install</button>
+      <button id="stt-install-btn" class="opt-btn-word" data-tip="Downloads a local Whisper model (~465 MB, into WSL on Windows) — runs fully offline, nothing is uploaded">Install</button>
     </span>
   </div>
   <pre id="stt-log" hidden></pre>
   <div class="kbd-row kbd-opt"><span>Voice engine</span>
     <span class="opt-ctl">
       <span id="tts-status" class="stt-status">checking…</span>
-      <button id="tts-install-btn" data-tip="Downloads the Piper speech engine and one voice (~110 MB, into WSL on Windows) — runs fully offline, nothing is uploaded">Install</button>
+      <button id="tts-install-btn" class="opt-btn-word" data-tip="Downloads the Piper speech engine and one voice (~110 MB, into WSL on Windows) — runs fully offline, nothing is uploaded">Install</button>
     </span>
   </div>
   <pre id="tts-log" hidden></pre>
+  <div class="kbd-row kbd-opt"><span>Telegram bridge</span>
+    <span class="opt-ctl">
+      <span id="tg-status" class="stt-status"></span>
+      <input type="password" id="tg-token-input" placeholder="bot token from @BotFather" data-tip="Every agent event — a decision it is waiting on, a finished turn, an agent that exited — goes to one Telegram chat, and replying to a message types your answer into that agent. Create a bot with @BotFather, paste its token, then send the bot /start from the chat you want to use. Stored locally and never shown again.">
+      <button id="tg-save" class="opt-btn-word" data-tip="Save the token and check it with Telegram">Save</button>
+      <button id="tg-test" class="opt-btn-word" data-tip="Send a test message to the connected chat" hidden>Test</button>
+      <button id="tg-clear" data-tip="Forget the token and the connected chat (click twice)" hidden>✕</button>
+    </span>
+  </div>
+  <div class="kbd-row kbd-opt" id="tg-on-row" hidden><span>Send agent events to Telegram</span>
+    <span class="opt-ctl">
+      <input type="checkbox" id="tg-on" data-tip="Forward agent events to the connected Telegram chat. Off keeps the bot and the chat but sends nothing — and answers nothing, since a reply only reaches an agent by replying to a message this sent.">
+    </span>
+  </div>
+  <div id="tg-error" class="opt-err" hidden></div>
+  <div class="kbd-row kbd-opt"><span>Standard CLAUDE.md</span>
+    <span class="opt-ctl">
+      <span id="claude-template-path" class="stt-status">none</span>
+      <button id="claude-template-pick" class="opt-btn-word" data-tip="Pick one markdown file to serve as the standard CLAUDE.md. Every folder you add as a workspace from then on gets a copy of it, unless it already has a CLAUDE.md of its own — which is never overwritten. Claude Code reads the file by itself; OpenRouter agents are given it too.">Choose</button>
+      <button id="claude-template-clear" data-tip="Stop copying a standard CLAUDE.md into new workspaces" hidden>✕</button>
+    </span>
+  </div>
+  </details>
+
+  <details class="kbd-sect"><summary>Model providers</summary>
   <div class="kbd-row kbd-opt"><span>OpenRouter API key</span>
     <span class="opt-ctl">
       <span id="or-status" class="stt-status"></span>
       <input type="password" id="or-key-input" placeholder="sk-or-v1-…" data-tip="Lets agents run any OpenRouter model (Kimi, Qwen, GLM, GPT, …) — pick them in the model selects once the key is saved. Stored locally; those agents' conversations go only to OpenRouter.">
-      <button id="or-key-save" data-tip="Save the key and fetch the model catalog">Save</button>
+      <button id="or-key-save" class="opt-btn-word" data-tip="Save the key and fetch the model catalog">Save</button>
       <button id="or-key-refresh" data-tip="Re-fetch the model catalog" hidden>↻</button>
       <button id="or-key-clear" data-tip="Forget the key and the cached catalog (click twice)" hidden>✕</button>
     </span>
   </div>
-  <div id="or-error" hidden></div>
-  <div class="kbd-row kbd-opt" id="or-alts-row" hidden><span>Models an agent can switch to</span>
+  <div id="or-error" class="opt-err" hidden></div>
+  <div class="kbd-row kbd-opt" id="local-row"><span>Local model endpoint</span>
     <span class="opt-ctl">
-      <button id="or-alts-add" data-tip="Up to three more models that /model offers inside an OpenRouter agent, next to the one it was launched with — Claude Code's picker has room for four. Applies to agents started afterwards.">＋</button>
+      <span id="local-status" class="stt-status"></span>
+      <input type="text" id="local-url-input" placeholder="http://homelab:8000/v1" data-tip="An OpenAI-compatible server of your own — vLLM, Ollama, llama.cpp. Its models appear in every model select under Local and run in our own minimal agent, billed to nobody. Nothing leaves your network.">
+      <input type="password" id="local-key-input" placeholder="key (optional)" data-tip="Only if your server asks for one. Stored locally and never shown again.">
+      <input type="text" id="local-ctx-input" placeholder="context" data-tip="Context window in tokens, for a server that does not report one. Leave empty and the meter counts tokens without a limit.">
+      <button id="local-save" class="opt-btn-word" data-tip="Save the endpoint and fetch its model list">Save</button>
+      <button id="local-refresh" data-tip="Re-fetch the model list" hidden>↻</button>
+      <button id="local-clear" data-tip="Forget the endpoint and its models (click twice)" hidden>✕</button>
     </span>
   </div>
-  <div id="or-alts-list" hidden></div>
-  <div class="kbd-row kbd-opt"><span>Standard CLAUDE.md</span>
+  <div id="local-error" class="opt-err" hidden></div>
+  <div class="kbd-row kbd-opt"><span>OpenAI API key</span>
     <span class="opt-ctl">
-      <span id="claude-template-path" class="stt-status">none</span>
-      <button id="claude-template-pick" data-tip="Pick one markdown file to serve as the standard CLAUDE.md. Every folder you add as a workspace from then on gets a copy of it, unless it already has a CLAUDE.md of its own — which is never overwritten. Claude Code reads the file by itself; OpenRouter agents are given it too.">Choose</button>
-      <button id="claude-template-clear" data-tip="Stop copying a standard CLAUDE.md into new workspaces" hidden>✕</button>
+      <span id="oai-status" class="stt-status"></span>
+      <input type="password" id="oai-key-input" placeholder="sk-proj-…" data-tip="Runs GPT models in our own minimal agent, billed per token to your own OpenAI account — pick them in the model selects under OpenAI once the key is saved. Stored locally; those agents' conversations go only to OpenAI.">
+      <button id="oai-key-save" class="opt-btn-word" data-tip="Save the key and fetch the model list">Save</button>
+      <button id="oai-key-refresh" data-tip="Re-fetch the model list" hidden>↻</button>
+      <button id="oai-key-clear" data-tip="Forget the key and the cached models (click twice)" hidden>✕</button>
     </span>
   </div>
+  <div id="oai-error" class="opt-err" hidden></div>
+  <div class="kbd-row kbd-opt"><span>OpenAI Codex CLI</span>
+    <span class="opt-ctl">
+      <span id="codex-status" class="stt-status"></span>
+      <button id="codex-connect" class="opt-btn-word" data-tip="Ask the codex CLI which models your ChatGPT sign-in can run. Those agents run in Codex itself, billed to your subscription rather than per token." hidden>Connect</button>
+      <button id="codex-refresh" data-tip="Re-ask codex for its model list" hidden>↻</button>
+      <button id="codex-clear" data-tip="Forget the cached model list (click twice) — your codex login is not touched" hidden>✕</button>
+    </span>
+  </div>
+  <div id="codex-error" class="opt-err" hidden></div>
+  <div class="kbd-row kbd-opt"><span>xAI Grok CLI</span>
+    <span class="opt-ctl">
+      <span id="grok-status" class="stt-status"></span>
+      <button id="grok-connect" class="opt-btn-word" data-tip="Ask the grok CLI which models your X sign-in can run. Those agents run in Grok itself, billed to your SuperGrok / X Premium+ subscription rather than per token." hidden>Connect</button>
+      <button id="grok-refresh" data-tip="Re-ask grok for its model list" hidden>↻</button>
+      <button id="grok-clear" data-tip="Forget the cached model list (click twice) — your grok login is not touched" hidden>✕</button>
+    </span>
+  </div>
+  <div id="grok-error" class="opt-err" hidden></div>
+  <div class="kbd-row kbd-opt"><span>AWS Kiro CLI</span>
+    <span class="opt-ctl">
+      <span id="kiro-status" class="stt-status"></span>
+      <button id="kiro-connect" class="opt-btn-word" data-tip="Ask kiro-cli which models your Kiro sign-in can run. Those agents run in Kiro itself, billed in Kiro credits rather than per token." hidden>Connect</button>
+      <button id="kiro-refresh" data-tip="Re-ask kiro-cli for its model list" hidden>↻</button>
+      <button id="kiro-clear" data-tip="Forget the cached model list (click twice) — your kiro-cli login is not touched" hidden>✕</button>
+    </span>
+  </div>
+  <div id="kiro-error" class="opt-err" hidden></div>
+  <div class="kbd-row kbd-opt"><span>Cursor CLI</span>
+    <span class="opt-ctl">
+      <span id="cursor-status" class="stt-status"></span>
+      <button id="cursor-connect" class="opt-btn-word" data-tip="Ask cursor-agent which models your Cursor sign-in can run. Those agents run in Cursor's CLI itself, on your Cursor plan rather than per token." hidden>Connect</button>
+      <button id="cursor-refresh" data-tip="Re-ask cursor-agent for its model list" hidden>↻</button>
+      <button id="cursor-clear" data-tip="Forget the cached model list (click twice) — your cursor-agent login is not touched" hidden>✕</button>
+    </span>
+  </div>
+  <div id="cursor-error" class="opt-err" hidden></div>
   </details>
 
   <button type="button" id="kbd-shortcuts-btn" class="kbd-row kbd-opt kbd-submenu-btn kbd-title-mid">
@@ -254,7 +336,6 @@
   </div>
   <div class="kbd-row"><span>Next agent in workspace</span><kbd>Tab</kbd></div>
   <div class="kbd-row"><span>Next / previous workspace</span><kbd data-keep-ctrl>Ctrl+Tab · Ctrl+Shift+Tab</kbd></div>
-  <div class="kbd-row"><span>Command palette — jump to anything</span><kbd>Ctrl+K</kbd></div>
   <div class="kbd-row"><span>New agent</span><kbd>Ctrl+N</kbd></div>
   <div class="kbd-row"><span>New agent copying the active one</span><kbd>Ctrl+M</kbd></div>
   <div class="kbd-row"><span>Go to whoever has waited longest (again: next)</span><kbd>Ctrl+.</kbd></div>

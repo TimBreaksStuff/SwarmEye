@@ -5,7 +5,7 @@
  * and applyHookEvent, which is where main/hooks.js's events land.
  */
 
-import { FINISHED_MIN_WORK_MS, IDLE_AFTER_MS, INPUT_ECHO_MS, MENU_OPTION_RE, OPEN_CALLS_MAX, READ_ONLY_TOOLS, RIGHTSIZE_MIN_CALLS, RIGHTSIZE_SKIP_ROLES, SUBAGENTS_MAX, TOOL_TRAIL_MAX, fmtWait, prettyModelName } from './pane-const.js';
+import { FINISHED_MIN_WORK_MS, IDLE_AFTER_MS, INPUT_ECHO_MS, MENU_OPTION_RE, OPEN_CALLS_MAX, READ_ONLY_TOOLS, RIGHTSIZE_MIN_CALLS, RIGHTSIZE_SKIP_ROLES, SUBAGENTS_MAX, fmtWait, prettyModelName } from './pane-const.js';
 import { Pane } from './pane.js';
 
 /* Claude Code's idle nudge, the one Notification that carries no menu. */
@@ -16,9 +16,6 @@ Object.assign(Pane.prototype, {
     const status = this.status;
     this.dot.classList.toggle('idle', status === 'idle');
     this.dot.classList.toggle('attn', status === 'attention');
-    // the usage footer repeats the dot beside its clock, so it says the same
-    this.usageDotEl.classList.toggle('idle', status === 'idle');
-    this.usageDotEl.classList.toggle('attn', status === 'attention');
     this.el.classList.toggle('attn', status === 'attention');
     this.busyEl.style.display = status === 'working' ? '' : 'none';
     this.syncWaitChip();
@@ -270,7 +267,7 @@ Object.assign(Pane.prototype, {
       this.awaitingPrompt = false;
       this.noteTurnStart();
       // no word for "working": the equalizer in the usage footer says it, and
-      // the tool trail beside it says which tool. The header status is kept
+      // the equalizer in the footer says it. The header status is kept
       // for the two states motion cannot spell — a permission prompt and done.
       this.setStatusText('');
       this.retireOpenCalls(); // a new turn retires whatever the last one left open
@@ -279,14 +276,12 @@ Object.assign(Pane.prototype, {
       this.awaitingPrompt = false;
       this.noteTurnStart();
       if (tool) {
-        this.toolTrail.push(tool);
-        if (this.toolTrail.length > TOOL_TRAIL_MAX) this.toolTrail.shift();
         if (READ_ONLY_TOOLS.has(tool)) this.readOnlyStreak++;
         else this.readOnlyStreak = 0;
         this.syncRightsize();
         this.noteCall(tool, target);
       }
-      // still wordless mid-turn — the tool trail in the usage footer names it
+      // still wordless mid-turn — the equalizer says it is running
       this.setStatusText('');
     } else if (event === 'PostToolUse') {
       // between two calls is still mid-turn — the agent is working, not idle

@@ -1,8 +1,9 @@
 /* The + Agent button's menu: which kind of agent to start.
  *
- * Two plain agents lead it — that choice is the provider, Anthropic
- * subscription or OpenRouter catalog — and the role presets below are flavours
- * of the first one. The last two entries start no agent directly: the
+ * Two plain agents lead it — that choice is the provider, the Anthropic
+ * subscription or a model picked from a catalog (OpenRouter, the user's own
+ * endpoint, or both in the one picker) — and the role presets below are
+ * flavours of the first one. The last two entries start no agent directly: the
  * coordinator splits a request into board tasks, and the orchestrator starts a
  * lead agent that delegates to workers.
  *
@@ -65,15 +66,33 @@ function build() {
   menu.className = 'branch-menu agent-kind-menu';
   const entries = [{ label: 'Provider', section: true },
     { label: 'Anthropic Subscription', strong: true, tip: 'A plain agent — your Options default model, no role prompt' }];
-  // an OpenRouter agent is a plain agent on a catalog model — the entry only
-  // exists once a key is saved (Options → Setup) and the catalog is in
-  if (OpenRouterUI.models.length) entries.push({ label: 'OpenRouter', openrouter: true, strong: true, tip: 'A plain agent on any OpenRouter model — pick it from the catalog' });
+  // one row per non-Claude upstream that has models, each opening the model
+  // picker narrowed to that upstream. Labelled by who is billed, as the launch
+  // card's Provider field is; an upstream with nothing installed has no row.
+  const upstreams = [
+    ['openrouter', 'OpenRouter', OpenRouterUI.models],
+    ['openai', 'OpenAI', OpenRouterUI.openaiModels],
+    ['codex', 'ChatGPT Subscription', OpenRouterUI.codexModels],
+    ['grok', 'SuperGrok / X Premium', OpenRouterUI.grokModels],
+    ['kiro', 'Kiro (AWS)', OpenRouterUI.kiroModels],
+    ['cursor', 'Cursor', OpenRouterUI.cursorModels],
+    ['local', 'Local endpoint', OpenRouterUI.localModels],
+  ];
+  for (const [key, label, models] of upstreams) {
+    if (!models.length) continue;
+    entries.push({
+      label,
+      upstream: key,
+      strong: true,
+      tip: `A plain agent on one of the ${models.length} ${label} models`,
+    });
+  }
   entries.push({ divider: true });
   entries.push({ label: 'Roles', section: true });
   for (const r of roles) entries.push({ label: r.label, role: r.key, tip: `${r.label} role prompt · ${r.model || 'default tier'}` });
   entries.push({ label: 'Coordinator', coordinate: true, tip: 'Split one multi-part request into subtasks on the board — nothing starts until you approve them' });
   entries.push({ label: 'Orchestrator', orchestrate: true, tip: 'One agent plans and delegates; its workers run on a model of their own' });
-  for (const { label, role, tip, coordinate, orchestrate, openrouter, strong, divider, section } of entries) {
+  for (const { label, role, tip, coordinate, orchestrate, upstream, strong, divider, section } of entries) {
     if (divider) {
       menu.appendChild(Object.assign(document.createElement('div'), { className: 'branch-menu-divider' }));
       continue;
@@ -90,9 +109,9 @@ function build() {
       else if (orchestrate) openOrchestrator();
       // the picked model rides the same one-launch `launch` channel the
       // empty-workspace card uses; permissions keep the Options default
-      else if (openrouter) OpenRouterUI.openModelMenu(btnEl, (model) => ctx.addAgent({
+      else if (upstream) OpenRouterUI.openModelMenu(btnEl, (model) => ctx.addAgent({
         launch: { model, effort: 'default', focus: null, startMode: localStorage.getItem('swarmeye.defaultStartMode') || 'default' },
-      }));
+      }), { only: upstream });
       else ctx.addAgent({ role, claudeOnly: true });
     });
     menu.appendChild(row);

@@ -12,14 +12,23 @@ the platform.
 
 | File | Owns |
 |---|---|
-| `main.js` | window lifecycle, the monitors, crash/runstate logging |
+| `main.js` | window lifecycle, the monitors, crash/runstate handlers |
 | `ptystream.js` | pty output on its way to the renderer — coalesced per session, two beats |
 | `ipc/` | every `ipcMain` channel, one file per domain |
-| `config.js` | `config.json` and the blobs split out of it — atomic writes, `DEFAULTS` backfill |
+| `config.js` | `config.json` and the blobs split out of it — atomic writes, `DEFAULTS` backfill, credentials encrypted with `safeStorage` |
+| `log.js` | `appendLog` — the one writer of `swarmeye.log` |
 | `tasklogs.js` | one file per completed task's transcript, read on demand |
 | `sessions.js` | the tmux/PTY manager and every launch command |
 | `hooks.js` | agent state, tokens, cost, summaries — source of truth |
 | `providers.js` | OpenRouter key, catalog and slug decoding |
+| `local.js` | the user's own OpenAI-compatible endpoint — URL, catalog, `lm:` decoding |
+| `lanproxy.js` | the loopback relay a LAN endpoint goes through — spawns, keeps or replaces `scripts/lanproxy-worker.py` |
+| `openai.js` | OpenAI's own API — key, curated model/price table, `oai:` decoding |
+| `codex.js` | the Codex CLI on a ChatGPT subscription — login check, catalog, `codex:` decoding, and the `codex-opencode:` / `codex-pi:` spellings that run the same subscription in those CLIs |
+| `grok.js` | the xAI Grok CLI on an X subscription — login check, catalog and usage over its ACP mode, `grok:` decoding, plus `grok-opencode:` / `grok-pi:` |
+| `kiro.js` | AWS's Kiro CLI on a Kiro plan — login check (`kiro-cli whoami`), catalog (`--list-models`), `kiro:` decoding. No opencode/pi twins |
+| `cursor.js` | the Cursor CLI on a Cursor plan — login check (`cursor-agent status`), catalog (`cursor-agent models`), `cursor:` decoding. No opencode/pi twins |
+| `telegram/` | the Telegram bridge — agent events out to one chat, replies back into the agent, and `/ws` `/new` `/agents` to start and list agents from the phone |
 | `roles.js` | the four role presets (prompt + model tier) |
 | `models.js` | the one model and effort table — values, labels, and which are launch flags |
 | `scope.js` | a workspace's areas and the deny rules a scope becomes |
@@ -28,7 +37,7 @@ the platform.
 | `usage.js` | the Claude OAuth usage poll |
 | `skills.js` | clone/symlink/update GitHub skills, discover local ones |
 | `speech.js` | both voice directions — Whisper in, Piper out |
-| `attach.js` | the `@` picker's file list |
+| `attach.js` | the `@` picker's file list, and a clipboard image written for the agent to open |
 | `preview.js` | find or start a dev server for the preview dock |
 | `template.js` | the standard `CLAUDE.md` copied into new workspaces |
 | `coordinator.js` | one headless `claude -p` call that splits a request |
@@ -42,7 +51,9 @@ the platform.
 
 - **Everything reaching a shell command line is re-validated here**, even when
   the renderer already checked it. Model names, slugs, dimensions, branch
-  names, session ids all land in a single-quoted tmux command.
+  names, session ids all land in a single-quoted tmux command — `shQuote` puts
+  those quotes on now (`_launch`), so a path inside the command carries its own
+  quoting rather than relying on the no-metacharacters rule the rest obeys.
 - **One `--append-system-prompt`.** `claude` keeps only the last such flag, so
   everything appended to the system prompt shares one — see `sessions.js`.
 - **Every `exec` is a `wsl.exe` spawn on Windows.** Batch related commands.
@@ -56,6 +67,18 @@ the platform.
   on macOS is zsh, and zsh treats a pattern that matches nothing as a *fatal*
   error — it aborts the whole script, and the caller sees the same `null` it
   would get from an unreachable shell. Use `find` (see `worktree.js`).
+- **The tmux server must never be started from an agent's folder.** It keeps
+  the working directory of whichever process started it for its whole life, and
+  `exit-empty off` makes that life long — so a server started implicitly by the
+  first agent's `new-session` stands in that agent's folder, and once that
+  folder is gone (a worktree retired, a workspace moved) every pane it opens
+  afterwards is born in a deleted directory and the harness exits before
+  drawing a frame. `sessions.js` exports `startServer()` for exactly this —
+  **every `new-session` in this app is preceded by one**, the preview dock's
+  included. Note that `-c` on `new-session` does *not* rescue a server already
+  standing in a deleted directory (tested: the pane lands in `.` whatever it
+  is asked for); only a fresh server, or the `cd` the pane command now starts
+  with, does.
 - **On Windows the tmux server only lives as long as a Windows-side WSL client
   does.** WSL powers the distro down once its last client exits — a process
   *inside* WSL, tmux included, does not hold it — so closing SwarmEye used to
@@ -65,7 +88,9 @@ the platform.
 
 ## How to test
 
-`npm start` and use the app — there is no test runner. For the launch command
+`npm test` covers the logic a boot cannot show — credentials, launch command
+builders, the LAN relay ([`test/`](../test/README.md)); add a test there when you
+change one of those. Everything else: `npm start` and use the app. For the launch command
 that actually resulted, `ps -eo args | grep swarmeye_<session>`. For hook-driven
 state without spending an agent turn, drop a payload into
 `<userData>/hook-state/<sessionId>.json` and watch the pane react.

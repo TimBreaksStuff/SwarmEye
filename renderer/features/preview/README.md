@@ -19,11 +19,14 @@ shell before any module runs.
 
 ## Public interface
 
-`Preview.init({ getWorkspaceId })`, `.setWorkspace(id)`,
-`.onAgentDone(workspaceId)`. An ES module.
+`Preview.init({ getWorkspaceId })`, `.setWorkspace(id)`, `.open()`,
+`.onAgentDone(workspaceId)`. An ES module. `open()` is the rail menu's
+**Start dev server** — it opens the dock and leaves an open one alone.
 
 ## How to test
 
-`npm start` in a workspace with a dev server, then the screen button.
+`npm start` in a workspace with a dev server, then the screen button — or
+**Start dev server** in another workspace's right-click menu, which must switch
+to it first.
 `preview:resolve` probes 3000/5173/… and starts one in its own tmux session if
 none answers. A non-localhost URL must not load.

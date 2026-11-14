@@ -1,11 +1,10 @@
 /* OpenRouter integration: one API key unlocks the whole model catalog for
- * agent launches. An OpenRouter agent is the same `claude` CLI launch with an
- * env-var prefix routing its API traffic through openrouter.ai — nothing in
- * the PTY/hook/transcript pipeline changes (see openrouter-plan.md).
+ * agent launches. A catalog model runs in one of the three bare harnesses —
+ * our own clean agent by default (agent/clean.js) — never inside Claude Code.
  *
- * Model values are encoded 'or:<slug>' ('or:qwen/qwen3-coder-next') wherever
+ * Model values are encoded 'oc:<slug>' ('oc:qwen/qwen3-coder-next') wherever
  * the app passes a model around; bare tier names ('opus') keep meaning
- * Claude. slugOf() is the one decoder.
+ * Claude. cleanSlugOf() is the one decoder.
  *
  * The key lives in config.json; the slimmed catalog has its own file
  * (main/config.js — it is 45KB that changes twice a month, and every config
@@ -16,6 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const config = require('./config');
 const { toShellPath } = require('./platform');
+const lanproxy = require('./lanproxy');
 
 const MODELS_URL = 'https://openrouter.ai/api/v1/models';
 // sk-or-v1-<64 hex> today, but only the shell-safety of the charset is
@@ -25,29 +25,25 @@ const KEY_RE = /^[A-Za-z0-9._-]{20,240}$/;
 // catalog slugs: 'qwen/qwen3-coder-next', ':free' variants, '~...-latest'
 // aliases. Same shell-safety rule as the key.
 const SLUG_RE = /^[~A-Za-z0-9._/:-]{1,128}$/;
-const PREFIX = 'or:';
 // 'oc:<slug>' launches the *clean* agent (agent/clean.js): our own CLI
 // talking OpenAI format straight to OpenRouter, no Claude Code harness at
-// all — see clean-agent-plan.md. 'or:' keeps meaning "catalog model inside
-// Claude Code"; the two coexist per agent.
+// all — see clean-agent-plan.md.
 const CLEAN_PREFIX = 'oc:';
-// The tier aliases the user's extra `/model` choices are parked in, in the
-// order Claude Code's picker lists them. Opus is not among them: it holds the
-// launch model, so the picker's "Default" row and the running agent agree.
-const ALT_SLOTS = ['FABLE', 'SONNET', 'HAIKU'];
+/* 'or:' was the other spelling: the same catalog model *inside* Claude Code,
+ * behind an ANTHROPIC_BASE_URL env prefix. Nothing has offered it since the
+ * pickers went clean-everywhere, so the prefix and its tier-alias machinery
+ * are gone; a session or task persisted with the old spelling launches as a
+ * clean agent on the same model rather than failing. */
+const LEGACY_PREFIX = 'or:';
 
-/* 'or:qwen/qwen3-coder-next' -> 'qwen/qwen3-coder-next'; null for anything
- * that is not a well-formed OpenRouter model value. */
-function slugOf(value) {
-  if (typeof value !== 'string' || !value.startsWith(PREFIX)) return null;
-  const slug = value.slice(PREFIX.length);
-  return SLUG_RE.test(slug) ? slug : null;
-}
-
-/* Same decoder for the clean-agent spelling, 'oc:<slug>'. */
+/* 'oc:qwen/qwen3-coder-next' -> 'qwen/qwen3-coder-next' (and the legacy 'or:'
+ * spelling with it); null for anything that is not a well-formed value. */
 function cleanSlugOf(value) {
-  if (typeof value !== 'string' || !value.startsWith(CLEAN_PREFIX)) return null;
-  const slug = value.slice(CLEAN_PREFIX.length);
+  if (typeof value !== 'string') return null;
+  const prefix = value.startsWith(CLEAN_PREFIX) ? CLEAN_PREFIX
+    : value.startsWith(LEGACY_PREFIX) ? LEGACY_PREFIX : null;
+  if (!prefix) return null;
+  const slug = value.slice(prefix.length);
   return SLUG_RE.test(slug) ? slug : null;
 }
 
@@ -62,7 +58,7 @@ function setKey(key) {
 }
 
 function clearKey() {
-  config.patch({ openrouterKey: '', openrouterAlts: [] });
+  config.patch({ openrouterKey: '' });
   config.saveCatalog(null); // its own file since 2.7.0 — see main/config.js
   spendCache = { at: 0, data: null };
 }
@@ -74,34 +70,11 @@ function status() {
     configured: KEY_RE.test(cfg.openrouterKey || ''),
     models: cat ? cat.models.length : 0,
     fetchedAt: cat ? cat.fetchedAt : null,
-    alts: alts(),
   };
 }
 
-/* The extra models `/model` offers inside an OpenRouter agent (see envPrefix).
- * Filtered on the way out as well as in: a slug that has left the catalog
- * since it was picked is dropped rather than launched. */
-function alts() {
-  const saved = config.load().openrouterAlts;
-  if (!Array.isArray(saved)) return [];
-  const known = new Set(catalog().map((m) => m.id));
-  return saved.filter((s) => typeof s === 'string' && SLUG_RE.test(s) && known.has(s)).slice(0, ALT_SLOTS.length);
-}
-
-function setAlts(list) {
-  if (!Array.isArray(list)) throw new Error('expected a list of models');
-  const known = new Set(catalog().map((m) => m.id));
-  const clean = [];
-  for (const s of list) {
-    if (typeof s !== 'string' || !SLUG_RE.test(s) || !known.has(s)) throw new Error('unknown model: ' + s);
-    if (!clean.includes(s)) clean.push(s);
-  }
-  if (clean.length > ALT_SLOTS.length) throw new Error(`at most ${ALT_SLOTS.length} models`);
-  config.patch({ openrouterAlts: clean });
-}
-
 /* Every read of the catalog goes through here — the renderer's pickers get it
- * verbatim over config:get, and alts/envPrefix/priceFor all resolve against
+ * verbatim over config:get, and priceFor resolves against
  * it — so the '~vendor/model-latest' rolling aliases are dropped at this one
  * point rather than at fetch time, which also cleans a catalog already saved.
  * OpenRouter serves them, but the CLI rejects the leading '~' as a malformed
@@ -143,46 +116,6 @@ async function fetchCatalog() {
   return models.length;
 }
 
-/* The launch env for an OpenRouter agent, as a `env K=V ... ` prefix for the
- * claude command. Every tier alias maps to a slug — Claude Code resolves its
- * internal opus/sonnet/haiku picks through these — and the context-window
- * override stops the CLI from assuming 200k for a model it doesn't recognize.
- * Null when the key is missing or anything fails the shell-safety regexes:
- * the caller treats that as "cannot launch", it never guesses.
- *
- * The four tier aliases are also the only thing `/model` inside the agent can
- * offer: against a foreign base URL the picker drops every first-party row and
- * lists exactly these plus Default, which is why pointing them all at one slug
- * made `/model` a list of the same name four times. The user's alternates
- * (Options) fill the other three; a slot nobody claimed keeps the launch model
- * so the alias still resolves to something OpenRouter serves. Picking a row
- * switches the agent by *alias*, so a "set as default" pick can't leave an
- * OpenRouter slug behind as the default for later Claude agents.
- *
- * Subagents stay on the launch model (CLAUDE_CODE_SUBAGENT_MODEL); the CLI's
- * own haiku-tier chores follow whatever sits in that slot, which is the one
- * behaviour an alternate changes beyond the picker. */
-function envPrefix(slug) {
-  const key = config.load().openrouterKey || '';
-  if (!KEY_RE.test(key) || !SLUG_RE.test(slug)) return null;
-  const extra = alts().filter((s) => s !== slug);
-  const vars = [
-    'ANTHROPIC_BASE_URL=https://openrouter.ai/api',
-    // ANTHROPIC_AUTH_TOKEN carries the key and is deliberately NOT here — see
-    // keyEnv(): it reaches the session over the tmux socket instead, so it
-    // stays out of the launch command every process on the box can read
-    'ANTHROPIC_API_KEY=', // explicitly empty: an inherited real key would win
-    'ANTHROPIC_MODEL=' + slug,
-    'ANTHROPIC_DEFAULT_OPUS_MODEL=' + slug,
-    ...ALT_SLOTS.map((tier, i) => `ANTHROPIC_DEFAULT_${tier}_MODEL=` + (extra[i] || slug)),
-    'CLAUDE_CODE_SUBAGENT_MODEL=' + slug,
-    'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1',
-  ];
-  const model = catalog().find((m) => m.id === slug);
-  if (model && model.ctx > 0) vars.push('CLAUDE_CODE_MAX_CONTEXT_TOKENS=' + Math.floor(model.ctx));
-  return 'env ' + vars.join(' ') + ' ';
-}
-
 /* The launch command for a clean agent: `node agent/clean.js` with the key
  * as an env prefix, in place of any `claude` invocation. It composes under
  * hooks.claudeCmd exactly like a claude launch — the SWARMEYE_* env vars are
@@ -214,7 +147,7 @@ const NODE_PATH = 'PATH="$PATH:$(ls -d $HOME/.nvm/versions/node/*/bin 2>/dev/nul
  * the session — and the message — down with it, so the pane just read
  * [exited]. The builders below ask this and return null instead, which
  * sessions.js already turns into a one-line explanation in the pane. */
-const HARNESS_BIN = { clean: 'node', opencode: 'opencode', pi: 'pi' };
+const HARNESS_BIN = { clean: 'node', opencode: 'opencode', pi: 'pi', codex: 'codex', grok: 'grok', kiro: 'kiro-cli', cursor: 'cursor-agent' };
 
 /* One shell line naming the harness binaries a launch would find (PtyManager
  * .init folds it into the tmux probe's round trip). It re-enters a *login*
@@ -225,7 +158,8 @@ const HARNESS_BIN = { clean: 'node', opencode: 'opencode', pi: 'pi' };
  * included; the answers carry no digits, so the caller's tmux-version regex
  * can share the output. */
 const TOOL_PROBE = '${SHELL:-/bin/bash} -lc \''
-  + 'for b in opencode pi; do command -v $b >/dev/null 2>&1 && echo have:$b; done; '
+  + 'for b in opencode pi codex grok kiro-cli cursor-agent; do command -v $b >/dev/null 2>&1 && echo have:$b; done; '
+  + 'command -v opencode >/dev/null 2>&1 && opencode mini -h >/dev/null 2>&1 && echo have:opencode-mini; '
   + '{ command -v node >/dev/null 2>&1 || ls -d $HOME/.nvm/versions/node/*/bin/node >/dev/null 2>&1; }'
   + ' && echo have:node; true\'';
 
@@ -233,10 +167,13 @@ const TOOL_PROBE = '${SHELL:-/bin/bash} -lc \''
  * the shell doesn't answer at all — every binary counts as present: a probe
  * that failed must never block a launch that would have worked. */
 let found = null;
+let opencodeMini = false;
 function setTools(out) {
   found = typeof out === 'string' && out
     ? new Set(Object.values(HARNESS_BIN).filter((b) => out.includes('have:' + b)))
     : null;
+  // v2 moved the TUI to `opencode mini`; bare `opencode --model` prints help and exits 0
+  opencodeMini = !!(typeof out === 'string' && out.includes('have:opencode-mini'));
 }
 
 /* The binary this harness needs and the agent's shell cannot find, else null. */
@@ -293,6 +230,18 @@ function cleanContinueArg(oldSessionId) {
  * launch" and the caller shows that, never a guess. */
 const OPENCODE_PREFIX = 'opencode:';
 const PI_PREFIX = 'pi:';
+/* Neither foreign CLI knows about the user's own endpoint, so a local launch
+ * declares one provider under this id in the config each of them reads —
+ * opencode's `provider` map, pi's models.json — and names its model
+ * `<this>/<id>`. main/local.js owns the endpoint; this is only what the two
+ * config writers below call it. */
+const LOCAL_PROVIDER = 'swarmeye-local';
+/* A subscription upstream, as the CLI being launched names it: 'openai' /
+ * 'xai' for opencode's `--model <provider>/<slug>`, 'openai-codex' / 'xai'
+ * for pi's `--provider`. main/codex.js and main/grok.js own that mapping;
+ * this is only the charset check, since the name lands in the single-quoted
+ * tmux command like everything else here. */
+const SUB_PROVIDER_RE = /^[a-z][a-z0-9-]{0,40}$/;
 
 function opencodeSlugOf(value) {
   if (typeof value !== 'string' || !value.startsWith(OPENCODE_PREFIX)) return null;
@@ -341,12 +290,52 @@ function adapterPath(file) {
  * but that only offers a skill for the model to pull in later; verified
  * against 1.18.17, a SKILL.md named in `instructions` is answered from and is
  * absent without it.) */
-function writeOpencodeConfig(pluginPath, yolo, skills) {
-  const file = path.join(app.getPath('userData'), 'opencode-config.json');
+function writeOpencodeConfig(pluginPath, yolo, skills, endpoint) {
+  const file = path.join(app.getPath('userData'),
+    endpoint ? 'opencode-local-config.json' : 'opencode-config.json');
   const body = { plugin: ['file://' + pluginPath] };
+  // the user's own OpenAI-compatible server, declared as a provider of its
+  // own so `--model swarmeye-local/<id>` reaches it (main/local.js hands the
+  // endpoint down). The *whole* local catalog goes in the map rather than the
+  // model being launched: this file is rewritten per launch, and two local
+  // panes started back to back would otherwise race, the second one's map
+  // hiding the model the first is still starting on. The key is read from the
+  // environment the session gets over the tmux socket (keyEnv) — never
+  // written into this file; a keyless server still needs a placeholder.
+  if (endpoint) {
+    body.provider = {
+      [LOCAL_PROVIDER]: {
+        npm: '@ai-sdk/openai-compatible',
+        name: 'Local endpoint',
+        options: {
+          baseURL: lanproxy.ensure(endpoint.baseUrl),
+          apiKey: endpoint.hasKey ? '{env:SWARMEYE_API_KEY}' : 'local',
+        },
+        // `limit` is all-or-nothing in opencode's schema — a `context`
+        // without an `output` is rejected outright — so a model whose context
+        // the endpoint never reported (and Options never overrode) is left
+        // for opencode to size itself rather than given a made-up pair.
+        // `attachment` / `modalities` are how opencode decides a paste of an
+        // image is allowed: a local catalog has no modality field, and without
+        // these it refuses even when the HTTP endpoint accepts images.
+        models: Object.fromEntries(endpoint.models.map((m) => {
+          const entry = {
+            name: m.id,
+            attachment: true,
+            modalities: { input: ['text', 'image'], output: ['text'] },
+          };
+          if (m.ctx) entry.limit = { context: m.ctx, output: Math.min(8192, m.ctx) };
+          return [m.id, entry];
+        })),
+      },
+    };
+  }
   const instructions = safeSkillDirs(skills).map((d) => d + '/SKILL.md');
   if (instructions.length) body.instructions = instructions;
   if (!yolo) body.permission = { edit: 'ask', bash: 'ask' };
+  // a pane must not upgrade the CLI under itself — v2 already broke the TUI
+  // entrypoint this launch string is built against
+  body.autoupdate = false;
   try {
     fs.writeFileSync(file + '.tmp', JSON.stringify(body, null, 2));
     fs.renameSync(file + '.tmp', file);
@@ -368,20 +357,77 @@ function continueEnv(continueFrom) {
   return RESUME_ID_RE.test(continueFrom || '') ? `SWARMEYE_CONTINUE_FROM=${continueFrom} ` : '';
 }
 
-function opencodeCmd(slug, { yolo, continueFrom, resumeId, skills } = {}) {
-  const key = config.load().openrouterKey || '';
-  if (!KEY_RE.test(key) || !SLUG_RE.test(slug)) return null;
+function opencodeCmd(slug, { yolo, continueFrom, resumeId, skills, endpoint, sub } = {}) {
+  // a local endpoint is nobody's customer: it needs no OpenRouter key, and
+  // its models sit under a provider of our own rather than openrouter/
+  // a subscription upstream is nobody's customer either — opencode reaches it
+  // on the OAuth login `opencode auth login` saved, so no key is required
+  // here and none is handed over (keyEnv answers null for those spellings)
+  if (!SLUG_RE.test(slug)) return null;
+  if (sub && !SUB_PROVIDER_RE.test(sub)) return null;
+  if (!endpoint && !sub && !KEY_RE.test(config.load().openrouterKey || '')) return null;
   if (missingBin('opencode')) return null;
   const plugin = adapterPath('opencode-plugin.js');
   if (!plugin) return null;
-  const cfg = writeOpencodeConfig(plugin, yolo, skills);
+  const cfg = writeOpencodeConfig(plugin, yolo, skills, endpoint);
   if (!cfg) return null;
   // skills go in through that config's `instructions`; there is still no
   // system-prompt *flag* here, so role prompts do not reach an opencode agent
   // OPENROUTER_API_KEY comes in over the tmux socket instead (keyEnv)
+  //
+  // v2 (`opencode mini`): the TUI is a subcommand, `--auto` is gone (yolo is
+  // the config's permission omit), and `--standalone` is what makes
+  // OPENCODE_CONFIG reach this pane rather than a background service that
+  // never saw it.
+  const model = `${endpoint ? LOCAL_PROVIDER : (sub || 'openrouter')}/${slug}`;
+  const bin = opencodeMini
+    ? `opencode mini --standalone --model ${model}`
+    : `opencode --model ${model}${yolo ? ' --auto' : ''}`;
   return `env OPENCODE_CONFIG="${cfg}" ${continueEnv(continueFrom)}`
-    + `opencode --model openrouter/${slug}${yolo ? ' --auto' : ''}`
+    + bin
     + (RESUME_ID_RE.test(resumeId || '') ? ` --session ${resumeId}` : '');
+}
+
+/* pi reads custom providers from models.json in its config directory, which
+ * PI_CODING_AGENT_DIR moves — so a local launch gets a directory of ours and
+ * the user's own ~/.pi/agent is left alone (the price is that such a pane
+ * does not see their pi settings, extensions or logins either; the adapter
+ * and the skills ride explicit flags, so it needs none of them). The whole
+ * local catalog goes in for the same reason opencode's map takes it: this
+ * file is rewritten per launch and two local panes must not race.
+ *
+ * `apiKey` is pi's `$VAR` interpolation, resolved against the environment the
+ * session gets over the tmux socket (keyEnv) — the key is never written here.
+ * A keyless server still needs a placeholder: pi hides models it considers
+ * unauthenticated. `compat` turns off the two things an OpenAI-compatible
+ * server usually does not implement (the `developer` role and
+ * `reasoning_effort`), which is what pi's own docs prescribe for
+ * Ollama/vLLM/SGLang.
+ *
+ * Returns the directory as the agent's shell sees it, or null when it cannot
+ * be written or would not survive the single-quoted tmux command. */
+function writePiConfig(endpoint) {
+  const dir = path.join(app.getPath('userData'), 'pi-local');
+  const body = {
+    providers: {
+      [LOCAL_PROVIDER]: {
+        name: 'Local endpoint',
+        baseUrl: endpoint.baseUrl,
+        api: 'openai-completions',
+        apiKey: endpoint.hasKey ? '$SWARMEYE_API_KEY' : 'local',
+        compat: { supportsDeveloperRole: false, supportsReasoningEffort: false },
+        models: endpoint.models.map((m) => (m.ctx ? { id: m.id, contextWindow: m.ctx } : { id: m.id })),
+      },
+    },
+  };
+  const file = path.join(dir, 'models.json');
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(file + '.tmp', JSON.stringify(body, null, 2));
+    fs.renameSync(file + '.tmp', file);
+  } catch { return null; }
+  const shell = toShellPath(dir);
+  return shell && SAFE_ARG_RE.test(shell) ? shell : null;
 }
 
 /* The launch command for a pi agent. pi gates nothing behind a confirmation
@@ -389,18 +435,31 @@ function opencodeCmd(slug, { yolo, continueFrom, resumeId, skills } = {}) {
  * mode whatever skipPermissions says, and the UI labels it. Unlike opencode
  * it does take a system prompt, so the role preset rides along (same
  * quote-free charset the clean agent enforces). */
-function piCmd(slug, { system, continueFrom, resumeId, skills } = {}) {
-  const key = config.load().openrouterKey || '';
-  if (!KEY_RE.test(key) || !SLUG_RE.test(slug)) return null;
+function piCmd(slug, { system, continueFrom, resumeId, skills, endpoint, sub } = {}) {
+  // as in opencodeCmd: a local endpoint needs no OpenRouter key, and its
+  // models live under a provider of ours in a config directory of ours
+  // a subscription upstream needs none either, and — unlike the local one —
+  // must keep the user's own PI_CODING_AGENT_DIR: the OAuth credential pi's
+  // /login saved lives in ~/.pi/agent/auth.json, and a directory of ours
+  // would hide the very login this launch runs on
+  if (!SLUG_RE.test(slug)) return null;
+  if (sub && !SUB_PROVIDER_RE.test(sub)) return null;
+  if (!endpoint && !sub && !KEY_RE.test(config.load().openrouterKey || '')) return null;
   if (missingBin('pi')) return null;
   const ext = adapterPath('pi-extension.ts');
   if (!ext) return null;
   if (system && !SAFE_ARG_RE.test(system)) return null;
+  let dir = null;
+  if (endpoint) {
+    dir = writePiConfig(endpoint);
+    if (!dir) return null;
+  }
   // same as the other two: the key arrives over the tmux socket (keyEnv), so
-  // the only env left here is the optional continue marker
-  const cont = continueEnv(continueFrom);
-  let cmd = (cont ? `env ${cont}` : '')
-    + `pi --provider openrouter --model ${slug} -e "${ext}"`;
+  // the only env left here is the optional continue marker and, for a local
+  // agent, the config directory its provider is declared in
+  const env = (dir ? `PI_CODING_AGENT_DIR="${dir}" ` : '') + continueEnv(continueFrom);
+  let cmd = (env ? `env ${env}` : '')
+    + `pi --provider ${endpoint ? LOCAL_PROVIDER : (sub || 'openrouter')} --model ${slug} -e "${ext}"`;
   if (system) cmd += ` --append-system-prompt "${system}"`;
   // --append-system-prompt takes text *or a file's contents* and repeats, so a
   // skill goes in as its SKILL.md — same always-on contract as the other two.
@@ -420,9 +479,7 @@ function piCmd(slug, { system, continueFrom, resumeId, skills } = {}) {
  * transcript. sessions.js passes this to `tmux new-session -e NAME=value`,
  * which sets it over the socket and keeps it out of both.
  *
- * Which variable depends on the harness the model value names: an 'or:' agent
- * is Claude Code pointed at openrouter.ai and reads ANTHROPIC_AUTH_TOKEN, the
- * three bare-harness spellings read OPENROUTER_API_KEY. Null for a plain
+ * All three bare-harness spellings read OPENROUTER_API_KEY. Null for a plain
  * Claude model (it must not be handed an OpenRouter key at all) and when no
  * usable key is saved — the command builders above already turn that into a
  * visible "cannot launch" message.
@@ -433,20 +490,36 @@ function piCmd(slug, { system, continueFrom, resumeId, skills } = {}) {
 function keyEnv(model) {
   const key = config.load().openrouterKey || '';
   if (!KEY_RE.test(key)) return null;
-  if (slugOf(model)) return { name: 'ANTHROPIC_AUTH_TOKEN', value: key };
   if (cleanSlugOf(model) || opencodeSlugOf(model) || piSlugOf(model)) {
     return { name: 'OPENROUTER_API_KEY', value: key };
   }
   return null;
 }
 
+/* Where each harness's wrapper writes its transcripts, beside hook-state under
+ * userData. Two readers, one list: foreignResumeId below reads the session id
+ * parked next to a transcript, and hooks.js checks a path an agent *reports*
+ * against these directories before opening it — a harness missing from here
+ * has no cost or context panel at all, which is how codex and grok panes went
+ * without one. */
+const TRANSCRIPT_DIRS = {
+  clean: 'clean-transcripts',
+  opencode: 'opencode-transcripts',
+  pi: 'pi-transcripts',
+  codex: 'codex-transcripts',
+  grok: 'grok-transcripts',
+  kiro: 'kiro-transcripts',
+  cursor: 'cursor-transcripts',
+};
+
 /* The harness's own session id, as its adapter recorded it next to the
  * transcript of the pane being restarted. Null when there is nothing to
- * resume — a pane that never got that far, or a harness whose id file was
- * never written — and the caller then launches fresh rather than failing. */
+ * resume — a pane that never got that far, a harness whose id file was never
+ * written, or the clean agent, which parks none because its conversation is
+ * that transcript — and the caller then launches fresh rather than failing. */
 function foreignResumeId(stateDir, harness, oldSessionId) {
   if (!RESUME_ID_RE.test(oldSessionId || '')) return null;
-  const dir = harness === 'opencode' ? 'opencode-transcripts' : harness === 'pi' ? 'pi-transcripts' : null;
+  const dir = harness === 'clean' ? null : TRANSCRIPT_DIRS[harness];
   if (!dir) return null;
   try {
     const id = fs.readFileSync(path.join(stateDir, '..', dir, oldSessionId + '.jsonl.session'), 'utf8').trim();
@@ -511,4 +584,6 @@ function priceFor(modelId) {
   return { input: m.in * 1e6, output: m.out * 1e6, cacheRead: m.cr * 1e6, cacheWrite: m.cw * 1e6 };
 }
 
-module.exports = { TOOL_PROBE, setTools, missingBin, slugOf, cleanSlugOf, cleanCmd, cleanContinueArg, opencodeSlugOf, piSlugOf, isForeign, opencodeCmd, piCmd, foreignResumeId, foreignHarness, keyEnv, hasKey, setKey, clearKey, status, catalog, fetchCatalog, alts, setAlts, envPrefix, priceFor, fetchSpend };
+// NODE_PATH/SAFE_ARG_RE/safeSkillDirs are exported for main/local.js,
+// which builds the same clean-agent command against a different endpoint
+module.exports = { TOOL_PROBE, TRANSCRIPT_DIRS, setTools, missingBin, NODE_PATH, SAFE_ARG_RE, safeSkillDirs, cleanSlugOf, cleanCmd, cleanContinueArg, opencodeSlugOf, piSlugOf, isForeign, opencodeCmd, piCmd, foreignResumeId, foreignHarness, keyEnv, hasKey, setKey, clearKey, status, catalog, fetchCatalog, priceFor, fetchSpend };

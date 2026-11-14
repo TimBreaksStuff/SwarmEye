@@ -20,17 +20,6 @@ module.exports = function register(deps) {
     return providers.status();
   });
 
-  // the extra models `/model` offers inside an OpenRouter agent — validated
-  // against the catalog in providers.js, since they land in a shell command
-  ipcMain.handle('openrouter:set-alts', (e, list) => {
-    try {
-      providers.setAlts(list);
-    } catch (err) {
-      return { ...providers.status(), error: String((err && err.message) || err) };
-    }
-    return providers.status();
-  });
-
   ipcMain.handle('openrouter:clear-key', () => {
     providers.clearKey();
     return providers.status();

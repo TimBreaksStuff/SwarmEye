@@ -403,15 +403,5 @@ export const Skills = (() => {
     render();
   });
 
-  /* The installed skills, flattened for the command palette. Empty until the
-   * first refresh() — the palette simply offers no skills until then rather
-   * than forcing a fetch every time it opens. */
-  function installed() {
-    return skills.map((s) => ({
-      name: s.name || s.invokeName || s.id,
-      repo: s.sourceLabel || s.repoId || (s.local ? 'on disk' : ''),
-    }));
-  }
-
-  return { refresh, getActiveSkills, installed };
+  return { refresh, getActiveSkills };
 })();

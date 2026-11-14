@@ -52,9 +52,15 @@ function writeState(event, extra?) {
  * carries model, usage and a content array of {type:'text'} blocks, so this
  * is close to a field rename — only the usage keys and the id differ.
  * Reasoning tokens bill as output, which is how the providers charge them. */
-function appendTranscript(message, id) {
+function appendTranscript(message, id, wallMs) {
   if (!transcriptPath) return;
   const u = (message && message.usage) || {};
+  const out = (u.output || 0) + (u.reasoning || 0);
+  // the panel's t/s reading. pi's message carries no clock of its own and pi
+  // owns the HTTP call, so this is what the extension timed between
+  // message_start and message_end — wall-clock, so prompt processing is
+  // inside it and it reads lower than the clean agent's decode rate
+  const tps = wallMs > 0 && out > 0 ? Math.round((out / (wallMs / 1000)) * 10) / 10 : 0;
   const entry = {
     type: "assistant",
     timestamp: new Date().toISOString(),
@@ -68,9 +74,10 @@ function appendTranscript(message, id) {
         : [],
       usage: {
         input_tokens: u.input || 0,
-        output_tokens: (u.output || 0) + (u.reasoning || 0),
+        output_tokens: out,
         cache_read_input_tokens: u.cacheRead || 0,
         cache_creation_input_tokens: u.cacheWrite || 0,
+        ...(tps > 0 ? { swarmeye_tps: tps, swarmeye_tps_wall: true } : {}),
       },
     },
   };
@@ -118,9 +125,13 @@ export default function (pi: any) {
   let pending: any[] = [];
   let n = 0;
   const run = Date.now().toString(36);
+  // when the assistant message now being generated started, for its t/s. pi
+  // generates one message at a time, so one stamp is the whole bookkeeping;
+  // 0 means the start was missed and the entry simply carries no reading.
+  let startedAt = 0;
 
   const flush = () => {
-    for (const m of pending) appendTranscript(m, `pi_${run}_${++n}`);
+    for (const p of pending) appendTranscript(p.message, `pi_${run}_${++n}`, p.wallMs);
     pending = [];
   };
 
@@ -139,12 +150,20 @@ export default function (pi: any) {
     writeState("SessionStart", { source: event && event.reason === "resume" ? "resume" : "startup" });
   }));
 
+  pi.on("message_start", safe(async (event: any) => {
+    const m = event && event.message;
+    if (m && m.role === "assistant") startedAt = Date.now();
+  }));
+
   pi.on("message_end", safe(async (event: any) => {
     const m = event && event.message;
     if (!m) return;
     // the pane says "vibing..." from here to the first tool call
     if (m.role === "user") writeState("UserPromptSubmit");
-    else if (m.role === "assistant") pending.push(m);
+    else if (m.role === "assistant") {
+      pending.push({ message: m, wallMs: startedAt ? Date.now() - startedAt : 0 });
+      startedAt = 0;
+    }
   }));
 
   pi.on("tool_execution_start", safe(async (event: any) => {

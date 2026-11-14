@@ -11,6 +11,7 @@ const { IS_WIN } = require('./platform');
 const { UpdateChecker } = require('./update');
 const { SpeechBridge } = require('./speech');
 const { SkillsManager } = require('./skills');
+const { TelegramBridge } = require('./telegram/telegram');
 const registerIpc = require('./ipc');
 
 let win = null;
@@ -23,6 +24,7 @@ let health = null;
 let updates = null;
 let skills = null;
 let speech = null;
+let telegram = null;
 let heartbeatTimer = null;
 
 /* Two instances sharing one userData dir corrupt each other: config.json goes
@@ -55,17 +57,8 @@ function sendToWin(channel, payload) {
 const ptyStream = require('./ptystream')({ send: sendToWin });
 const { flush: flushPtyBuffers, setVisibleSessions } = ptyStream;
 
-/* Ungated on purpose — callers are either crash/hang handlers (rare, and
- * always worth a trace) or debugLog below, which does the SWARMEYE_DEBUG
- * check itself. */
-function appendLog(line) {
-  try {
-    fs.appendFileSync(
-      path.join(app.getPath('userData'), 'swarmeye.log'),
-      new Date().toISOString() + ' ' + line + '\n'
-    );
-  } catch { /* ignore */ }
-}
+// ungated; debugLog below does the SWARMEYE_DEBUG check itself (main/log.js)
+const { appendLog } = require('./log');
 
 /* cleanShutdown/lastHeartbeat change every 20s — they live in their own tiny
  * file so the heartbeat doesn't rewrite all of config.json (which can grow
@@ -268,6 +261,28 @@ app.whenReady().then(() => {
   }
 
   createWindow();
+  try { require('./local').warmLanProxy(); } catch (err) { appendLog('[lanproxy] warm failed: ' + (err && err.stack || err)); }
+
+  /* the phone half of the bell: the same hook events, out to one Telegram
+   * chat, and every reply back into the agent it answers (main/telegram/) */
+  telegram = new TelegramBridge({
+    // both reach the pty manager built a few lines below, and only once an
+    // agent event or a reply has arrived — by then it exists
+    write: (id, data) => ptys && ptys.write(id, data),
+    sessionInfo: (id) => (ptys ? ptys.info(id) : null),
+    list: () => (ptys ? ptys.list() : []),
+    // the monitor's last good reading, not a fresh fetch — see commands.js
+    usage: () => (usage ? usage.lastGood : null),
+    // /new is launched by the renderer; macOS runs on with every window
+    // closed, and then there is nobody to ask
+    toRenderer: (channel, payload) => {
+      if (!win || win.isDestroyed()) return false;
+      win.webContents.send(channel, payload);
+      return true;
+    },
+    debugLog,
+  });
+  telegram.start();
 
   hooks = new HookMonitor({
     debugLog,
@@ -278,6 +293,7 @@ app.whenReady().then(() => {
     onEvent: (id, payload) => {
       flushPtyBuffers(id);
       sendToWin('session:state', { id, ...payload });
+      telegram.onEvent(id, payload);
     },
   });
   hooks.init();
@@ -291,7 +307,9 @@ app.whenReady().then(() => {
     onExit: (id, exitCode, detached) => {
       flushPtyBuffers(id); // the session's last output must not arrive after its exit event
       if (!detached) hooks.cleanup(id);
-      sendToWin('session:exit', { id, exitCode, detached });
+      // named while its metadata still exists; true for a /exit sent from the phone
+      const close = telegram.onExit(id, exitCode, detached);
+      sendToWin('session:exit', { id, exitCode, detached, close });
     },
   });
   ptysReady = ptys.init();
@@ -344,7 +362,7 @@ app.whenReady().then(() => {
    * reference would keep pointing at the dead one. */
   registerIpc({
     get win() { return win; },
-    ptys, usage, ptysReady, hooks, git, health, updates, skills, speech,
+    ptys, usage, ptysReady, hooks, git, health, updates, skills, speech, telegram,
     sendToWin, debugLog, setVisibleSessions,
   });
 
@@ -388,6 +406,7 @@ app.on('before-quit', (e) => {
   if (health) health.stop();
   if (updates) updates.stop();
   if (hooks) hooks.stop();
+  if (telegram) telegram.stop();
   // quitting mid-dictation would otherwise orphan the recogniser (and any
   // still-speaking TTS child), which outlive the app they were spawned from
   speech?._kill?.();

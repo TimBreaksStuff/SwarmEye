@@ -19,7 +19,7 @@
  * them here off the class meant importing the class, and the class imports
  * openrouter.js, which imports this file. That cycle is what left `Pane` in
  * the temporal dead zone while this module built its selects. */
-import { EFFORTS, MODELS, MODES, setAutoOrganize, setShowInitialCommand, setShowUsagePanel, setSkipPermissions } from '../pane/pane-const.js';
+import { EFFORTS, MODELS, MODES, setAutoOrganize, setClaudeDiffPanel, setShowInitialCommand, setShowUsagePanel, setSkipPermissions } from '../pane/pane-const.js';
 import { DEFAULT_FONT_SIZE, DEFAULT_FONT_WEIGHT, getDefaultFontSize, getDefaultFontWeight, getMinContrast, setDefaultFontSize, setDefaultFontWeight, setMonoFont, setXtermTheme } from '../pane/pane-theme.js';
 
 import { Confirm } from '../../lib/confirm.js';
@@ -34,14 +34,13 @@ import { Sounds } from '../sounds/sounds.js';
  * app.js's ESCAPABLE list closes over both of them. */
 export const kbdPop = document.getElementById('kbd-pop');
 export const kbdShortcutsPop = document.getElementById('kbd-shortcuts-pop');
-/* the top bar's gear. Exported because two things elsewhere open the popover
- * by clicking it: the update pill and the command palette. */
+/* the top bar's gear. Exported because the update pill opens the popover by
+ * clicking it. */
 export const kbdHelpBtn = document.getElementById('kbd-help');
 const kbdShortcutsBtn = document.getElementById('kbd-shortcuts-btn');
 
-/* colour theme — swatches in the ⌨ popover; persisted locally. Exported
- * because the command palette offers the same switch. */
-export const themeDots = document.querySelectorAll('#theme-opts .theme-dot');
+/* colour theme — swatches in the ⌨ popover; persisted locally. */
+const themeDots = document.querySelectorAll('#theme-opts .theme-dot');
 
 /* "Native Apple style" (macOS only). Its renderer half is instant — one
  * attribute switches styles/native-mac.css on, the terminal font follows and
@@ -192,19 +191,22 @@ function engineRow({ statusId, btnId, logId, installed, install, onProgress, okT
  * default to expanded (checkbox unchecked). */
 let leftbarStyle = localStorage.getItem('swarmeye.leftbarStyle') || 'expanded';
 const leftbarSmallToggle = document.getElementById('leftbar-small-toggle');
+const leftbarToggleBtn = document.getElementById('leftbar-toggle');
 function applyLeftbarStyle(style) {
   leftbarStyle = style === 'collapsed' ? 'collapsed' : 'expanded';
   localStorage.setItem('swarmeye.leftbarStyle', leftbarStyle);
   leftbarEl.classList.toggle('expanded', leftbarStyle === 'expanded');
   if (leftbarStyle === 'expanded') leftbarEl.classList.remove('hover-expanded');
   leftbarSmallToggle.checked = leftbarStyle === 'collapsed';
+  // the top-bar button shows the same state the checkbox does
+  leftbarToggleBtn.setAttribute('aria-pressed', leftbarStyle === 'expanded' ? 'true' : 'false');
 }
 
 /* colour theme — pushes the matching xterm palette into every open pane, so a
  * theme switch reaches running agents and not just the chrome. */
-export function applyTheme(name, persist = true) {
+function applyTheme(name, persist = true) {
   /* While the native style is on, light vs dark comes from System Settings and
-   * nothing else — a swatch or command-palette pick is stored (so it is still
+   * nothing else — a swatch pick is stored (so it is still
    * there when the option goes off) but not shown, which also keeps data-theme
    * at exactly dark or light, the two the native palette is written for. */
   if (nativeStyle && persist) {
@@ -453,6 +455,7 @@ export function init(context) {
   });
 
   leftbarSmallToggle.addEventListener('change', () => applyLeftbarStyle(leftbarSmallToggle.checked ? 'collapsed' : 'expanded'));
+  leftbarToggleBtn.addEventListener('click', () => applyLeftbarStyle(leftbarStyle === 'expanded' ? 'collapsed' : 'expanded'));
   applyLeftbarStyle(leftbarStyle);
 
   // hovering the collapsed rail previews the expanded layout as a floating
@@ -574,11 +577,13 @@ export function init(context) {
     for (const p of ctx.state.panes.values()) p.syncInitialCommandHeader();
   });
 
-  /* the left menu's two usage sections — both on by default. Off takes the
-   * heading and the bars out of the rail in either menu size; the OpenRouter
-   * one stops polling too, and stays hidden anyway while no key is saved. */
+  /* the left menu's three usage sections — all on by default. Off takes the
+   * heading and the rows out of the rail in either menu size; the OpenRouter
+   * and Grok ones stop polling too, and stay hidden anyway while no key and no
+   * catalog is saved. */
   applied.anthropicUsage = boolOption('anthropic-usage-toggle', 'anthropicUsage', true, (on) => Topbar.setUsageSection('anthropic', on));
   applied.openrouterUsage = boolOption('openrouter-usage-toggle', 'openrouterUsage', true, (on) => Topbar.setUsageSection('openrouter', on));
+  applied.grokUsage = boolOption('grok-usage-toggle', 'grokUsage', true, (on) => Topbar.setUsageSection('grok', on));
 
   /* "Show cost & context panel" — off by default; the panel eats two rows of
    * every pane's terminal, so opening it re-fits each one */
@@ -586,6 +591,12 @@ export function init(context) {
     setShowUsagePanel(on);
     for (const p of ctx.state.panes.values()) p.syncUsagePanel();
   });
+
+  /* "Claude diff sidebar" — off by default. Claude Code has no setting for its
+   * own diff panel, so the flag decides one thing: whether a starting pane
+   * types /diff to close it (pane.js closeDiffPanel). Panes already running
+   * keep whatever they have — the switch is spent at their start. */
+  applied.claudeDiffPanel = boolOption('claude-diff-toggle', 'claudeDiffPanel', false, setClaudeDiffPanel);
 
   /* "Auto-organize agent windows" — on by default; off lets each pane's → / ↓
    * buttons place new agents by hand instead of the automatic square-ish grid */

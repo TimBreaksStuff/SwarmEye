@@ -18,8 +18,8 @@ board's own components live in `features/board/board.css`; what is here is the
 half that puts them next to the skills equivalents. Splitting those apart would
 delete the only place the pairing is visible.
 
-What *was* a leak, and is gone: four self-contained components — the command
-palette, the launch card, the role editor and the OpenRouter key row — had
+What *was* a leak, and is gone: three self-contained components — the launch
+card, the role editor and the OpenRouter key row — had
 their entire look in this sheet while their JS sat in `features/`. `pane.css`
 had the same problem twice over, carrying `.app-tooltip` and `#toast`, neither
 of which is the pane's; both moved to `lib/`, next to the module that raises
@@ -30,8 +30,7 @@ them.
 1. `tokens.css`
 2. `app.css`
 3. `features/<area>/<area>.css` — one sheet per area, plus `lib/tooltip.css`
-   and `lib/toast.css` right after `pane.css` and
-   `features/palette/palette.css` last
+   and `lib/toast.css` right after `pane.css`
 4. `chrome-clean.css`
 5. `features/launcher/launcher.css`, `features/addagent/addagent.css`,
    `features/openrouter/openrouter.css`,
@@ -84,7 +83,7 @@ the ordered list of every declaration touching that property across every sheet,
 in cascade order. Two declarations can only fight if they name the same
 property, so an unchanged sequence per property means an unchanged winner for
 *every* element — including the ones no snapshot can reach because they are
-built at runtime: palette rows, board cards, skill rows, launcher tiles. It
+built at runtime: board cards, skill rows, launcher tiles. It
 renders nothing, so it has no noise floor at all: the diff must be exactly
 empty. It reads longhands, so respelling a shorthand compares equal.
 

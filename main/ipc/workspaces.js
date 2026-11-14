@@ -5,7 +5,7 @@
  * Every handler resolves the path server-side from the id, so the renderer
  * never names a path and there is nothing to escape out of. */
 
-const { ipcMain, dialog } = require('electron');
+const { ipcMain, dialog, shell } = require('electron');
 const config = require('../config');
 const template = require('../template');
 const agentScope = require('../scope');
@@ -58,15 +58,17 @@ module.exports = function register(deps) {
     return { workspace: ws, workspaces: cfg.workspaces, selectedWorkspaceId: cfg.selectedWorkspaceId, template: templateResult };
   });
 
-  // what the message box can attach to a prompt: a file from this workspace
-  // (the @ picker) or an image from the clipboard. Both resolve to a path the
-  // *agent* can open — see main/attach.js — and both take a workspace id
-  // rather than a path, like every other handler here.
+  // files the workspace `@` picker / agent-scoping lists. Repo-relative
+  // paths the agent resolves itself — see main/attach.js
   ipcMain.handle('workspace:files', async (e, id) => {
     const ws = config.load().workspaces.find((w) => w.id === id);
     if (!ws) return [];
     try { return await attach.listFiles(ws); } catch { return []; }
   });
+
+  // a screenshot pasted into a pane: written where the agent can open it
+  // (userData/pasted, not the workspace) and handed back as that path
+  ipcMain.handle('attach:image', () => attach.saveClipboardImage());
 
 
   /* The workspace's areas (main/scope.js): what its `.swarmeye/areas.json`
@@ -166,6 +168,15 @@ module.exports = function register(deps) {
     if (ws && trimmed) ws.name = trimmed;
     config.save(cfg);
     return { workspaces: cfg.workspaces };
+  });
+
+  /* the folder in Explorer / Finder; shell.openPath resolves to an error
+   * message, '' on success */
+  ipcMain.handle('workspace:open-folder', async (e, id) => {
+    const ws = config.load().workspaces.find((w) => w.id === id);
+    if (!ws) return { error: 'Workspace not found' };
+    const error = await shell.openPath(ws.path);
+    return error ? { error } : { ok: true };
   });
 
   ipcMain.handle('workspace:select', (e, id) => {

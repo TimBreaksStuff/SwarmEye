@@ -1,12 +1,13 @@
 {
   "name": "swarmeye",
   "productName": "SwarmEye",
-  "version": "3.0.1",
+  "version": "3.13.0",
   "description": "Parallel Claude Code session cockpit",
   "main": "main/main.js",
   "private": true,
   "scripts": {
     "start": "electron .",
+    "test": "node --test test/*.test.js",
     "dist": "electron-builder --win",
     "dist:mac": "electron-builder --mac",
     "setup:mac": "bash scripts/setup-mac.sh",
@@ -49,7 +50,8 @@
       ],
       "artifactName": "SwarmEye-mac.zip",
       "extendInfo": {
-        "NSMicrophoneUsageDescription": "SwarmEye uses the microphone to convert your speech to text for dictating into an agent's terminal or a new task."
+        "NSMicrophoneUsageDescription": "SwarmEye uses the microphone to convert your speech to text for dictating into an agent's terminal or a new task.",
+        "NSLocalNetworkUsageDescription": "SwarmEye reaches your local model servers (llama.cpp, vLLM, Ollama) on the LAN so their models can run as agents."
       }
     }
   },

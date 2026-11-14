@@ -14,12 +14,18 @@ import { GridController } from './features/grid/grid.js';
 import { Topbar } from './features/rail/topbar.js';
 import { Launcher } from './features/launcher/launcher.js';
 import { Preview } from './features/preview/preview.js';
-import { Palette } from './features/palette/palette.js';
+import { Explorer } from './features/explorer/explorer.js';
 import { Skills } from './features/skills/skills.js';
 import { Coordinator } from './features/coordinator/coordinator.js';
 import { Sounds } from './features/sounds/sounds.js';
-import { Speech } from './features/speech/speech.js';
 import { OpenRouterUI } from './features/openrouter/openrouter.js';
+import './features/local/local.js'; // the local-endpoint row wires itself on load
+import './features/openai/openai.js'; // and the OpenAI key row beside it
+import './features/codex/codex.js'; // and the Codex CLI row under that
+import './features/grok/grok.js'; // and the Grok CLI row under that
+import './features/kiro/kiro.js'; // and the Kiro CLI row under that
+import './features/cursor/cursor.js'; // and the Cursor CLI row under that
+import './features/telegram/telegram.js'; // the Telegram bridge row, likewise
 import { toast } from './lib/toast.js';
 
 /* The two areas lifted out of this file. Workspaces owns the list and what is
@@ -41,10 +47,9 @@ import {
   isShortcut,
 } from './features/shortcuts/shortcuts.js';
 
-/* Wired by being loaded: the hover tooltip's delegated listeners and the
- * rail's drag-to-resize grip. Neither exports anything. */
+/* Wired by being loaded: the hover tooltip's delegated listeners. Exports
+ * nothing. */
 import './lib/tooltip.js';
-import './features/rail/railgrip.js';
 
 import {
   init as initSettings,
@@ -52,8 +57,6 @@ import {
   kbdPop,
   kbdShortcutsPop,
   kbdHelpBtn,
-  themeDots,
-  applyTheme,
   // live bindings: settings owns these values and reassigns them, and every
   // read below sees the current one
   maxAgents,
@@ -196,6 +199,12 @@ function syncChromeNow() {
       toggleBoard(false);
       await selectWorkspace(id);
       spawnAgents(n);
+    },
+    // same switch-first rule: the dock shows the selected workspace's server
+    onPreview: async (id) => {
+      toggleBoard(false);
+      await selectWorkspace(id);
+      Preview.open();
     },
   });
   Topbar.updateAgentCap(liveAgentCount(), maxAgents);
@@ -603,7 +612,8 @@ async function addAgent({ refPane, direction, role, keepView, launch, claudeOnly
   const scopeArg = scope || (launch && launch.scope) || undefined;
   const res = await window.swarm.createSession(state.selectedWorkspaceId, 100, 30, modelArg, role, effortArg, scopeArg);
   if (!res.ok) {
-    toast(res.reason === 'cap' ? `limit of ${maxAgents} sessions reached` : 'could not start session: ' + res.reason);
+    toast(res.reason === 'cap' ? `limit of ${maxAgents} sessions reached`
+      : OpenRouterUI.launchRefusal(res.reason) || 'could not start session: ' + res.reason);
     return;
   }
   if (launch) noteManualLaunch(res.session.id, launch);
@@ -632,7 +642,7 @@ function newAgentShortcut() {
     }));
     else addAgent({ claudeOnly: true });
   };
-  if (!OpenRouterUI.models.length || !state.selectedWorkspaceId) return addAgent();
+  if (!OpenRouterUI.hasBareModels() || !state.selectedWorkspaceId) return addAgent();
   const pref = localStorage.getItem('swarmeye.newAgentProvider') || 'ask';
   if (pref === 'ask') OpenRouterUI.openProviderMenu(addAgentBtn, pick);
   else pick(pref);
@@ -693,18 +703,23 @@ window.swarm.onSessionData(({ id, data }) => {
   }
 });
 
-window.swarm.onSessionExit(({ id, exitCode, detached }) => {
+window.swarm.onSessionExit(({ id, exitCode, detached, close }) => {
   const pane = state.panes.get(id);
   // a real exit (not a mere tmux-detach) orphans any active linked task —
   // it re-enters the queue below instead of being lost or falsely marked done
-  const orphanedTask = detached ? null : state.tasks.find((t) => t.paneId === id && t.status === 'active');
+  // (a pane closed below settles its task as stopped itself — a quit asked
+  // for is not an agent lost)
+  const orphanedTask = detached || (close && pane) ? null : state.tasks.find((t) => t.paneId === id && t.status === 'active');
   if (pane) {
     pane.markExited(exitCode, detached);
     // a lead's worker is reported to its lead, not to the bell (isCrewWorker)
     if (isCrewWorker(id)) { /* silent: the lead speaks for its crew */ }
     else if (detached) pushNotif(pane, 'detach', 'detached — agent still running, ↻ reconnects');
     else pushNotif(pane, 'exit', `exited (${exitCode})`);
-    syncChrome();
+    // a /exit sent from Telegram: nobody is here to click ✕, so this is that
+    // click — the exited pane's close, which lands its worktree
+    if (close) paneHandlers.onClose(pane);
+    else syncChrome();
   }
   pendingOutput.delete(id);
   forgetSession(id);
@@ -771,8 +786,6 @@ window.swarm.onWorktreeNotice((res) => {
 window.swarm.onUsageUpdate((snapshot) => {
   Topbar.renderUsage(snapshot);
   setUsageSnapshot(snapshot);
-  // each pane's cost panel measures its own burn against this window
-  Pane.setUsageWindow(snapshot && snapshot.ok ? snapshot.fiveHour : null);
   checkUsageWarnings(snapshot, toast);
   runScheduler();
 });
@@ -784,9 +797,6 @@ window.swarm.onUsageUpdate((snapshot) => {
  * every entry names another area's element and that area's close function,
  * and this is the one file that already imports all of them. */
 const ESCAPABLE = [
-  // outermost of the popovers: it opens over whatever view you were on, so it
-  // has to go before anything it might be covering
-  [() => document.getElementById('palette-pop'), () => Palette.close()],
   [() => kbdShortcutsPop, () => { kbdShortcutsPop.hidden = true; }],
   [() => kbdPop, () => { kbdPop.hidden = true; }],
   [() => document.getElementById('coord-modal'), () => Coordinator.close()],
@@ -849,117 +859,6 @@ reattachAllBtn.addEventListener('click', async () => {
 
 initUpdate({ toast, openOptions: () => kbdHelpBtn.click() });
 
-/* Everything the palette (Ctrl+K) can reach. Built fresh on every open — a
- * closed agent or a finished task must never still be offered — and kept here
- * rather than in palette.js because this is the one file that knows both the
- * app's state and what each entry should actually do. */
-Palette.init({
-  getItems() {
-    const out = [];
-    const wsName = (id) => (state.workspaces.find((w) => w.id === id) || {}).name || '?';
-
-    for (const pane of state.panes.values()) {
-      if (pane.exited) continue;
-      out.push({
-        group: 'agent',
-        label: pane.session.agentName,
-        hint: `${pane.session.workspaceName} · ${pane.status}`,
-        run: () => notifHandlers.onOpen(pane.session.id), // swaps workspace and view too
-      });
-      // the two verbs that would otherwise mean finding the pane first. Restart
-      // goes through the same handler as ↻ (which arms) — from here the palette
-      // entry *is* the deliberate act, so it fires straight away.
-      out.push({
-        group: 'restart',
-        label: 'Restart ' + pane.session.agentName,
-        hint: 'keeps the conversation',
-        run: () => paneHandlers.onRestart(pane, { resume: true }),
-      });
-      out.push({
-        group: 'close',
-        label: 'Close ' + pane.session.agentName,
-        hint: pane.session.workspaceName,
-        run: () => paneHandlers.onClose(pane),
-      });
-    }
-
-    const idle = [...state.panes.values()].filter((p) => !p.exited && p.status === 'idle');
-    if (idle.length) {
-      out.push({
-        group: 'action',
-        label: `Close ${idle.length} idle agent${idle.length === 1 ? '' : 's'}`,
-        hint: idle.map((p) => p.session.agentName).join(', ').slice(0, 60),
-        run: () => {
-          idle.forEach((p) => paneHandlers.onClose(p));
-          toast(`closed ${idle.length} idle agent${idle.length === 1 ? '' : 's'}`);
-        },
-      });
-    }
-
-    for (const ws of state.workspaces) {
-      out.push({ group: 'workspace', label: ws.name, hint: ws.path, run: () => { toggleBoard(false); selectWorkspace(ws.id); } });
-      out.push({
-        group: 'new agent',
-        label: 'New agent in ' + ws.name,
-        hint: 'spawn',
-        run: async () => { await selectWorkspace(ws.id); addAgent(); },
-      });
-    }
-
-    for (const t of state.tasks) {
-      if (t.status === 'completed') continue;
-      out.push({
-        group: 'task',
-        label: t.text.replace(/\s+/g, ' ').slice(0, 90),
-        hint: `${t.status} · ${wsName(t.workspaceId)}`,
-        run: () => toggleBoard(true),
-      });
-      // "run task Y" — anything not already running can be started from here
-      // instead of finding its card and pressing ▶
-      if (t.status !== 'active') {
-        out.push({
-          group: 'run task',
-          label: 'Run now · ' + t.text.replace(/\s+/g, ' ').slice(0, 80),
-          hint: wsName(t.workspaceId),
-          run: () => startTask(t, { notify: true }),
-        });
-      }
-    }
-
-    for (const s of Skills.installed()) {
-      out.push({ group: 'skill', label: s.name, hint: s.repo || 'skill', run: () => toggleSkills(true) });
-    }
-
-    const views = [
-      ['Agent grid', () => { toggleBoard(false); toggleSkills(false); }],
-      ['Task Board', () => toggleBoard(true)],
-      ['Skills', () => toggleSkills(true)],
-    ];
-    for (const [label, run] of views) out.push({ group: 'view', label, hint: 'open', run });
-
-    for (const dot of themeDots) {
-      out.push({ group: 'theme', label: dot.dataset.tip, hint: 'switch theme', run: () => applyTheme(dot.dataset.theme) });
-    }
-
-    out.push({ group: 'action', label: 'Options & shortcuts', hint: 'gear', run: () => kbdHelpBtn.click() });
-    return out;
-  },
-});
-
-/* The top bar's mic: dictation for the app itself rather than for one agent.
- * It fills the palette's box, so speech reaches every verb the palette already
- * has without a second intent layer — hold it, say "task board", release, press
- * Enter. Push-to-talk rather than a toggle: an app-wide mic left open listens
- * to the room. Interim results are shown as they arrive; the top match is never
- * run for you, since a mishearing would otherwise spawn or close an agent. */
-Speech.wire(document.getElementById('voice-btn'), {
-  interim: true,
-  hold: true, // push-to-talk — open only while the button is held down
-  onStart: () => Palette.open(),
-  onResult: (text) => Palette.setQuery(text),
-});
-
-
 initAddAgentMenu({
   toast,
   addAgent,
@@ -999,12 +898,19 @@ document.fonts.ready.then(() => {
 (async function boot() {
   const cfg = await window.swarm.getConfig();
   OpenRouterUI.install(cfg.openrouterModels || []); // extends the model selects
+  OpenRouterUI.installLocal(cfg.localModels || [], cfg.localBaseUrl); // and the user's own endpoint, under Local
+  OpenRouterUI.installOpenai(cfg.openaiModels || []); // and OpenAI's own API, under OpenAI
+  OpenRouterUI.installCodex(cfg.codexModels || []); // and the Codex CLI, under Codex
+  OpenRouterUI.installGrok(cfg.grokModels || []); // and the Grok CLI, under Grok
+  OpenRouterUI.installKiro(cfg.kiroModels || []); // and the Kiro CLI, under Kiro
+  OpenRouterUI.installCursor(cfg.cursorModels || []); // and the Cursor CLI, under Cursor
   state.workspaces = cfg.workspaces || [];
   state.selectedWorkspaceId = cfg.selectedWorkspaceId || null;
   state.tasks = cfg.tasks || [];
   state.archivedTasks = cfg.archivedTasks || [];
   applySettingsConfig(cfg); // the three options main owns: cap, usage limit, skip-permissions
   Preview.init({ getWorkspaceId: () => state.selectedWorkspaceId });
+  Explorer.init({ getWorkspaceId: () => state.selectedWorkspaceId });
   syncChrome();
   renderBoard();
 

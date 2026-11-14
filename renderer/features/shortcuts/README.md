@@ -47,7 +47,7 @@ rewrites the labels on macOS. Two opt out with `data-keep-ctrl`: `Ctrl+Tab`
 
 ## How to test
 
-`npm start`. `Ctrl/Cmd+K` opens the palette and `Esc` closes it; with the board
-*and* the palette open, `Esc` closes the palette first and the board second.
-On macOS the Options → Keyboard shortcuts panel should read `⌘K`, not `Ctrl+K`,
-while `Ctrl+Tab` stays `Ctrl`.
+`npm start`. `Ctrl/Cmd+T` opens the task board and `Esc` closes it; with a
+popover *and* the board open, `Esc` closes the popover first and the board
+second. On macOS the Options → Keyboard shortcuts panel should read `⌘T`, not
+`Ctrl+T`, while `Ctrl+Tab` stays `Ctrl`.

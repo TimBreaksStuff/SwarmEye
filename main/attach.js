@@ -1,4 +1,7 @@
-const { exec } = require('./platform');
+const { app, clipboard } = require('electron');
+const fs = require('fs');
+const path = require('path');
+const { exec, toShellPath } = require('./platform');
 const { wsPrelude } = require('./git');
 
 /* Files the workspace `@` picker offers. `git ls-files` rather than a directory
@@ -24,4 +27,31 @@ async function listFiles(ws) {
   return files;
 }
 
-module.exports = { listFiles };
+/* A screenshot (or any image) on the clipboard, written where the agent can
+ * read it. Kept in the user-data dir rather than the workspace: it is not the
+ * user's source, and a screenshot pasted into a prompt should not turn up in
+ * their next `git status`. The path returned is the one the *agent* needs —
+ * on Windows that is the WSL form. */
+const IMAGE_DIR = () => path.join(app.getPath('userData'), 'pasted');
+const IMAGE_MAX_BYTES = 12 * 1024 * 1024;
+
+function saveClipboardImage() {
+  const img = clipboard.readImage();
+  if (!img || img.isEmpty()) return { ok: false, reason: 'no image' };
+  const buf = img.toPNG();
+  if (!buf.length) return { ok: false, reason: 'empty image' };
+  if (buf.length > IMAGE_MAX_BYTES) return { ok: false, reason: 'image is too large' };
+  try {
+    fs.mkdirSync(IMAGE_DIR(), { recursive: true });
+    const name = `paste-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}.png`;
+    const file = path.join(IMAGE_DIR(), name);
+    fs.writeFileSync(file, buf);
+    const shell = toShellPath(file);
+    if (!shell) return { ok: false, reason: 'cannot reach that path from the agent' };
+    return { ok: true, path: shell };
+  } catch (err) {
+    return { ok: false, reason: err.message };
+  }
+}
+
+module.exports = { listFiles, saveClipboardImage };

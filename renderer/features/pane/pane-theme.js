@@ -85,7 +85,7 @@ const LIGHT_ACCENTS = [
   ['slate', '#334155', '71, 85, 105'],
 ];
 
-export const XTERM_THEMES = {
+const XTERM_THEMES = {
   dark: DARK_RAMP,
   light: LIGHT_RAMP,
   orange: {
@@ -163,7 +163,7 @@ export let activeMinContrast = 1;
 // style" option (settings.js) swaps in the system mono so agent panes match
 // Terminal.app rather than the rest of the chrome. A variable, not a literal
 // in the term options, because the option flips it at runtime.
-export const DEFAULT_MONO_FONT = "'JetBrains Mono', monospace";
+const DEFAULT_MONO_FONT = "'JetBrains Mono', monospace";
 const NATIVE_MONO_FONT = "ui-monospace, 'SF Mono', Menlo, 'JetBrains Mono', monospace";
 export let activeMonoFont = DEFAULT_MONO_FONT;
 
@@ -201,7 +201,7 @@ export function setXtermTheme(name) {
   activeMinContrast = LIGHT_THEMES.has(name) ? MIN_CONTRAST : 1;
   return activeXtermTheme;
 }
-export function getXtermTheme() { return activeXtermTheme; }
+function getXtermTheme() { return activeXtermTheme; }
 export function getMinContrast() { return activeMinContrast; }
 
 /* The size new panes start at, which MOD+/- and the pane buttons also move.

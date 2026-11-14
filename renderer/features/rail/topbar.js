@@ -1,8 +1,9 @@
 /* Icon rail + top bar rendering: workspace tiles (drag to reorder, right-click
- * menu to start agents there / rename / remove), the top bar's
+ * menu to start agents there / open the folder / rename / remove), the top bar's
  * active-workspace context, usage mini bars. Exposes window.Topbar. */
 
 import { elt } from '../../lib/dom.js';
+import { toast } from '../../lib/toast.js';
 import { WsAgents } from './wsagents.js';
 
 export const Topbar = (() => {
@@ -24,6 +25,17 @@ export const Topbar = (() => {
   let menuWsId = null;
   // what the rail last drew — see the guard in renderWorkspaces
   let railSig = null;
+
+  /* the one character a collapsed tile can show for an idle workspace. Folder
+   * names are numbered here ("00 - SwarmEye", "01 - VoiceKey"), so a plain
+   * first character would draw the same "0" on every tile — skip the leading
+   * digits and separators and take the first letter of the name proper. */
+  function wsGlyph(name) {
+    const trimmed = (name || '').trim();
+    const letters = trimmed.replace(/^[\d\s._+#\-–—()[\]]+/, '');
+    // by code point, or an emoji name would draw half a surrogate pair
+    return ([...(letters || trimmed)][0] || '?').toUpperCase();
+  }
   // the last updateAgentCap figures: how many chips the menu may still offer
   let capLive = 0;
   let capMax = 0;
@@ -70,6 +82,21 @@ export const Topbar = (() => {
     }
     menu.append(chips, elt('div', 'rail-menu-sep'));
 
+    const open = elt('button', 'rail-menu-item', 'Open folder');
+    open.dataset.tip = ws.path;
+    open.addEventListener('click', async () => {
+      hideMenu();
+      const res = await window.swarm.openWorkspaceFolder(ws.id);
+      if (res.error) toast(`Could not open folder: ${res.error}`);
+    });
+
+    const dev = elt('button', 'rail-menu-item', 'Start dev server');
+    dev.dataset.tip = 'Show this workspace’s dev server beside the grid, starting it if nothing answers';
+    dev.addEventListener('click', () => {
+      hideMenu();
+      handlers.onPreview(ws.id);
+    });
+
     const rename = elt('button', 'rail-menu-item', 'Rename');
     rename.addEventListener('click', () => {
       hideMenu();
@@ -81,7 +108,7 @@ export const Topbar = (() => {
     const remove = elt('button', 'rail-menu-item rail-menu-danger', 'Remove');
     remove.addEventListener('click', () => handlers.onRemove(ws.id, remove));
 
-    menu.append(rename, remove);
+    menu.append(open, dev, rename, remove);
     menu.hidden = false;
     const r = tile.getBoundingClientRect();
     menu.style.left = Math.round(r.right + 10) + 'px';
@@ -124,10 +151,13 @@ export const Topbar = (() => {
       tile.setAttribute('aria-label', `${ws.name} · ${info.n} agent${info.n === 1 ? '' : 's'}`);
 
       // collapsed rail shows just the glyph; expanded shows the full name
-      // instead (see .rail-tile-glyph / .rail-tile-name in app.css)
+      // instead (see .rail-tile-glyph / .rail-tile-name in app.css). The
+      // collapsed rail has no room for the count badge (it is hidden there),
+      // so a workspace with agents running spends its one character on the
+      // live count and falls back to its initial when it is idle.
       const glyph = document.createElement('span');
-      glyph.className = 'rail-tile-glyph';
-      glyph.textContent = (ws.name.trim()[0] || '?').toUpperCase();
+      glyph.className = 'rail-tile-glyph' + (info.n > 0 ? ' rail-tile-glyph-n' : '');
+      glyph.textContent = info.n > 0 ? String(info.n) : wsGlyph(ws.name);
       const name = document.createElement('span');
       name.className = 'rail-tile-name';
       name.textContent = ws.name;
@@ -589,7 +619,7 @@ export const Topbar = (() => {
   }
 
   // keep "resets in" countdowns fresh between polls
-  setInterval(() => renderUsage(null), 30000);
+  setInterval(() => { renderUsage(null); renderGrokUsage(null); }, 30000);
 
   /* --- OpenRouter usage: the second section under the Anthropic bars -------
    * Two rows — what today cost, as a bare figure, and a bar for what is left
@@ -646,12 +676,81 @@ export const Topbar = (() => {
   window.addEventListener('openrouter:changed', pollOrUsage);
   orEl.addEventListener('click', pollOrUsage);
 
-  /* ⌨ Options can switch either section out of the rail entirely — head and
-   * bars, in both menu sizes. Switching the OpenRouter one off also stops its
-   * poll; switching it back on re-reads rather than waiting five minutes. */
+  /* --- Grok usage: the third section, under the OpenRouter one -----------
+   * It is shaped differently from the two above on purpose. x.ai reports no
+   * allowance figure for a subscription — no percentage used, no included
+   * limit — so there is nothing to fill a bar with, and inventing one would be
+   * the one thing this panel must never do. What it does report is the usage
+   * period the account is on, and Grok itself writes down what every turn
+   * cost; main sums those inside the period (see main/grok.js usage()).
+   *
+   * So: what this period has cost, what today has cost, and the countdown to
+   * the reset. A bar appears only for an account with an on-demand cap, which
+   * is the one ceiling here that is real. The section is expanded-rail only —
+   * the 57px rail shows bars, and this section has none to show.
+   */
+  const grokTitleEl = document.getElementById('grok-usage-title');
+  const grokEl = document.getElementById('usage-grok');
+  let lastGrokUsage = null;
+  let grokSectionOn = true; // ⌨ Options; see setUsageSection below
+
+  function renderGrokUsage(snapshot) {
+    if (snapshot) lastGrokUsage = snapshot;
+    const s = lastGrokUsage;
+    if (!s) return;
+    document.getElementById('usage-grok-period-label').textContent = s.periodLabel || 'Period';
+    document.getElementById('usage-grok-period-pct').textContent = fmtUsd(s.periodSpend);
+    document.getElementById('usage-grok-period-in').textContent = s.resetsAt
+      ? fmtCountdown(s.resetsAt - Date.now()) : '';
+    document.getElementById('usage-grok-today-in').textContent = fmtUsd(s.todaySpend);
+
+    // the only honest bar in this section, and most accounts have no cap at all
+    const capped = s.onDemandCap > 0;
+    document.getElementById('u-grok-ondemand').hidden = !capped;
+    if (capped) {
+      const used = s.onDemandUsed || 0;
+      renderOrRow('usage-grok-ondemand', (used / s.onDemandCap) * 100,
+        fmtUsd(s.onDemandCap - used) + ' left');
+    }
+
+    grokEl.dataset.tip = (s.tier ? s.tier + ' — ' : '')
+      + 'what grok recorded on this machine: ' + fmtUsd(s.todaySpend) + ' today, '
+      + fmtUsd(s.periodSpend) + ' this ' + (s.periodLabel || 'period').toLowerCase()
+      + (s.resetsAt ? ', resets in ' + fmtIn(s.resetsAt - Date.now()) : '')
+      + (s.prepaid ? ' · ' + fmtUsd(s.prepaid) + ' prepaid' : '')
+      + ' — x.ai reports no allowance figure for a subscription, so there is no'
+      + ' percentage to show. Click to refresh.';
+    grokTitleEl.hidden = grokEl.hidden = !grokSectionOn;
+  }
+
+  async function pollGrokUsage() {
+    if (!grokSectionOn) return;
+    // null means no Grok catalog is saved — the section belongs to an account
+    // that connected one, exactly as the OpenRouter block belongs to a key
+    const s = await window.swarm.grokUsage();
+    if (s) renderGrokUsage(s);
+    else if (!lastGrokUsage) grokTitleEl.hidden = grokEl.hidden = true;
+  }
+  pollGrokUsage();
+  setInterval(pollGrokUsage, 5 * 60 * 1000);
+  // Connect or Forget in Options reaches the rail without a poll's wait
+  window.addEventListener('grok:changed', () => { lastGrokUsage = null; pollGrokUsage(); });
+  grokEl.addEventListener('click', pollGrokUsage);
+
+  /* ⌨ Options can switch any of the three sections out of the rail entirely —
+   * head and rows, in both menu sizes. Switching a polled one off also stops
+   * its poll; switching it back on re-reads rather than waiting five minutes.
+   * Neither of those two ever *unhides* by itself: no key and no catalog means
+   * the section stays gone whatever this says. */
   function setUsageSection(which, on) {
     if (which === 'anthropic') {
       usageTitleEl.hidden = usageEl.hidden = usageGaugesEl.hidden = !on;
+      return;
+    }
+    if (which === 'grok') {
+      grokSectionOn = on;
+      if (on) pollGrokUsage();
+      else grokTitleEl.hidden = grokEl.hidden = true;
       return;
     }
     orSectionOn = on;

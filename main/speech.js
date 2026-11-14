@@ -215,8 +215,10 @@ class SpeechBridge {
     const line = String(text || '').replace(/\p{C}/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, TTS_MAX_CHARS);
     if (!line) return { ok: false, reason: 'empty' };
     if (!(await this.ttsAvailable())) return { ok: false, reason: 'not-installed' };
-    // several agents finishing together announce the newest, so a synthesizer
-    // still working on the previous line is abandoned rather than queued
+    // The renderer queues announcements and asks for one line at a time, so
+    // this normally has nothing to kill. It is the backstop for the case that
+    // outlives that queue — a renderer reload mid-synthesis — where the
+    // orphaned synthesizer would otherwise keep the 61 MB voice model resident.
     this._killTts();
     return new Promise((resolve) => {
       const proc = spawnShell(TTS_CMD);

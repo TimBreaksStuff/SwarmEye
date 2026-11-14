@@ -31,29 +31,31 @@ async function fetchFragment(url) {
 /* Every area that keeps its markup in its own folder. Order is irrelevant —
  * each template names the placeholder it belongs to — so this is alphabetical
  * and a new area is one line. */
-export const FRAGMENTS = [
+const FRAGMENTS = [
   'features/board/board.html',
   'features/coordinator/coordinator.html',
+  'features/explorer/explorer.html',
   'features/notifications/notifications.html',
-  'features/palette/palette.html',
   'features/preview/preview.html',
+  'features/rail/rail.html',
   'features/settings/settings.html',
   'features/skills/skills.html',
+  'features/telegram/telegram.html',
 ];
 
-export async function mountFragments(urls = FRAGMENTS) {
-  const texts = await Promise.all(urls.map(fetchFragment));
+export async function mountFragments() {
+  const texts = await Promise.all(FRAGMENTS.map(fetchFragment));
   const parser = new DOMParser();
   const missing = [];
 
-  for (let i = 0; i < urls.length; i++) {
+  for (let i = 0; i < FRAGMENTS.length; i++) {
     const doc = parser.parseFromString(texts[i], 'text/html');
     const templates = doc.querySelectorAll('template[data-mount]');
-    if (!templates.length) throw new Error(`${urls[i]}: no <template data-mount> in it`);
+    if (!templates.length) throw new Error(`${FRAGMENTS[i]}: no <template data-mount> in it`);
     for (const tpl of templates) {
       const name = tpl.dataset.mount;
       const slot = document.querySelector(`[data-fragment="${name}"]`);
-      if (!slot) { missing.push(`${urls[i]} -> ${name}`); continue; }
+      if (!slot) { missing.push(`${FRAGMENTS[i]} -> ${name}`); continue; }
       slot.replaceWith(tpl.content.cloneNode(true));
     }
   }

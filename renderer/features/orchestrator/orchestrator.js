@@ -166,12 +166,14 @@ function fillHarnesses() {
 
 function pickedWorkerModel() {
   const v = workerSel.value;
-  if (!OpenRouterUI.isOpenRouter(v) || !harnessSel.value) return v;
-  return harnessSel.value + OpenRouterUI.slugOf(v);
+  if (!OpenRouterUI.canPickHarness(v) || !harnessSel.value) return v;
+  // withHarness, not a prefix concatenation: a local worker stays on the
+  // user's endpoint in the CLI picked beside it (openrouter.js)
+  return OpenRouterUI.withHarness(v, harnessSel.value);
 }
 
 function syncWorkerDeps() {
-  const or = OpenRouterUI.isOpenRouter(workerSel.value);
+  const or = OpenRouterUI.canPickHarness(workerSel.value);
   if (or) fillHarnesses();
   harnessSel.hidden = !or;
   if (or && !harnessSel.value) harnessSel.value = OpenRouterUI.harnessPrefix();
@@ -249,7 +251,7 @@ async function doLaunch() {
   const leadModel = leadSel.value;
   localStorage.setItem('swarmeye.orchLead', leadModel);
   localStorage.setItem('swarmeye.orchWorker', workerSel.value);
-  if (OpenRouterUI.isOpenRouter(workerModel)) OpenRouterUI.setHarnessPrefix(harnessSel.value);
+  if (OpenRouterUI.canPickHarness(workerModel)) OpenRouterUI.setHarnessPrefix(harnessSel.value);
   launchBtn.disabled = true;
   launchBtn.textContent = 'launching…';
   // the lead is a task like any other, so it launches through the same path a

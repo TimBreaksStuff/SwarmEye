@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-/* SwarmEye clean agent — a dependency-free CLI that runs an OpenRouter model
- * as a bare agent: no Claude Code binary, no Anthropic system prompt, native
- * OpenAI wire format straight to openrouter.ai (see clean-agent-plan.md).
+/* SwarmEye clean agent — a dependency-free CLI that runs an OpenAI-wire-format
+ * model as a bare agent: no Claude Code binary, no Anthropic system prompt.
+ * Two endpoints: openrouter.ai by default, or any OpenAI-compatible server
+ * (vLLM, Ollama, llama.cpp) named by SWARMEYE_API_URL (see clean-agent-plan.md).
  *
  * It stays a full SwarmEye citizen by emitting the same local artifacts the
  * pipeline already reads: hook-state JSON files (status, activity list) and
@@ -9,6 +10,7 @@
  * hooks.js needs no changes. Standalone use for testing:
  *
  *   OPENROUTER_API_KEY=… node agent/clean.js --model qwen/qwen3-coder-next
+ *   SWARMEYE_API_URL=http://homelab:8000/v1/chat/completions node agent/clean.js --model qwen3-coder
  *
  * In-app launches add SWARMEYE_SESSION / SWARMEYE_STATE_DIR /
  * SWARMEYE_TRANSCRIPT env plus --system / --yolo / --continue flags.
@@ -21,7 +23,17 @@ const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
 
-const API_URL = 'https://openrouter.ai/api/v1/chat/completions';
+const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
+// a local OpenAI-compatible server when SWARMEYE_API_URL names one
+const API_URL = process.env.SWARMEYE_API_URL || OPENROUTER_URL;
+const IS_OPENROUTER = API_URL === OPENROUTER_URL;
+/* api.openai.com is the one OpenAI-compatible endpoint that is not fully
+ * OpenAI-compatible: it deprecated `max_tokens` in favour of
+ * `max_completion_tokens` and every reasoning model rejects the old spelling
+ * outright ("Unsupported parameter"). It also never streams a reasoning
+ * channel — the delta fields read below simply never arrive — so nothing else
+ * has to change. See main/openai.js. */
+const IS_OPENAI = /^https:\/\/api\.openai\.com\//.test(API_URL);
 const MODEL_RE = /^[A-Za-z0-9._/:-]{1,128}$/; // providers.js SLUG_RE minus '~'
 const MAX_TOOL_ROUNDS = 100; // one user turn's tool loop; a runaway-model backstop
 const TOOL_OUT_HEAD = 20000; // chars of a tool result the model sees...
@@ -35,9 +47,12 @@ const RETRY_DELAYS_MS = [2000, 6000]; // 429/5xx/network, then the turn gives up
 // ponytail: flat cap — reasoning tokens count against it, so a very long
 // think could truncate; per-model caps from the catalog if that ever bites.
 const MAX_TOKENS = 16384;
+// the values OpenAI's chat-completions documents for reasoning_effort; an
+// unrecognised one is dropped rather than sent, since a 400 would end the turn
+const EFFORT_RE = /^(none|minimal|low|medium|high|xhigh|max)$/;
 
 // ---------------------------------------------------------------- arguments
-const args = { model: '', system: '', yolo: false, cont: false, contFrom: '', skills: [] };
+const args = { model: '', system: '', yolo: false, cont: false, contFrom: '', skills: [], effort: '' };
 {
   const argv = process.argv.slice(2);
   for (let i = 0; i < argv.length; i++) {
@@ -51,16 +66,26 @@ const args = { model: '', system: '', yolo: false, cont: false, contFrom: '', sk
     // a skill folder (SKILL.md inside) to load into the system prompt —
     // repeatable; SwarmEye passes the ones flagged for OpenRouter agents
     else if (argv[i] === '--skill') args.skills.push(argv[++i] || '');
+    // reasoning_effort, when the caller has to pin one. It is not a
+    // preference: from gpt-5.4 on, OpenAI's chat-completions refuses tool
+    // calling at any value but 'none', and this agent is a tool-using agent
+    else if (argv[i] === '--reasoning-effort') args.effort = argv[++i] || '';
     else if (argv[i] === '--help' || argv[i] === '-h') {
-      console.log('usage: clean.js --model <openrouter-slug> [--system <extra prompt>] [--yolo] [--continue]');
+      console.log('usage: clean.js --model <model-id> [--system <extra prompt>] [--yolo] [--continue] [--reasoning-effort <level>]');
       process.exit(0);
     }
     // unknown flags are ignored, so a launcher can grow without breaking old scripts
   }
 }
-const KEY = process.env.OPENROUTER_API_KEY || '';
-if (!KEY) { console.error('clean agent: OPENROUTER_API_KEY is not set'); process.exit(1); }
-if (!MODEL_RE.test(args.model)) { console.error('clean agent: --model must be an OpenRouter slug like qwen/qwen3-coder-next'); process.exit(1); }
+const KEY = process.env.SWARMEYE_API_KEY || process.env.OPENROUTER_API_KEY || '';
+// a local server usually needs no key; openrouter.ai and api.openai.com
+// always do — and a keyless request to either only fails later, in a 401 the
+// pane shows as a failed turn rather than as the missing setting it is
+if (!KEY && (IS_OPENROUTER || IS_OPENAI)) {
+  console.error(`clean agent: ${IS_OPENAI ? 'SWARMEYE_API_KEY (the OpenAI key)' : 'OPENROUTER_API_KEY'} is not set`);
+  process.exit(1);
+}
+if (!MODEL_RE.test(args.model)) { console.error(`clean agent: --model must be a model id like ${IS_OPENROUTER ? 'qwen/qwen3-coder-next' : 'qwen3-coder'}`); process.exit(1); }
 
 let model = args.model;
 const cwd = process.cwd();
@@ -114,15 +139,32 @@ function writeState(event, extra = {}) {
   } catch { /* status degrades to heuristics; the agent itself is fine */ }
 }
 
+/* Generation speed for one response, as the panel's t/s reading — see
+ * swarmeyeTps in main/hooks.js for the two flavours. llama.cpp puts a
+ * `timings` summary in the final chunk of every stream (no request flag
+ * needed): predicted_per_second is its own decode rate, prompt processing
+ * excluded. Every other server reports nothing, and the fallback is what this
+ * process itself measured — request sent to last chunk, so prompt processing
+ * and the network are inside it and the number reads lower. Null when there
+ * are no output tokens to divide. */
+function tpsOf(usage, timings, wallMs) {
+  const server = timings && Number(timings.predicted_per_second);
+  if (server > 0) return { tps: server, wall: false };
+  const out = (usage && usage.completion_tokens) || 0;
+  if (!(out > 0) || !(wallMs > 0)) return null;
+  return { tps: out / (wallMs / 1000), wall: true };
+}
+
 /* One Claude-format transcript line per assistant response — exactly the
  * fields hooks.js reads on Stop: type, message.{id,model,usage,content}.
  * OpenRouter's OpenAI-shape usage maps onto Anthropic's: prompt_tokens
  * includes the cached and cache-written slices, Anthropic's input_tokens
  * excludes them. */
-function appendTranscript(respId, respModel, text, toolCalls, usage) {
+function appendTranscript(respId, respModel, text, toolCalls, usage, timings, wallMs) {
   const d = (usage && usage.prompt_tokens_details) || {};
   const cached = d.cached_tokens || 0;
   const written = d.cache_write_tokens || 0;
+  const rate = tpsOf(usage, timings, wallMs);
   const entry = {
     type: 'assistant',
     timestamp: new Date().toISOString(),
@@ -140,6 +182,8 @@ function appendTranscript(respId, respModel, text, toolCalls, usage) {
         output_tokens: (usage && usage.completion_tokens) || 0,
         cache_read_input_tokens: cached,
         cache_creation_input_tokens: written,
+        // SwarmEye's own two keys, absent when nothing could be measured
+        ...(rate ? { swarmeye_tps: Math.round(rate.tps * 10) / 10, swarmeye_tps_wall: rate.wall } : {}),
       },
     },
   };
@@ -185,11 +229,11 @@ const NEEDS_PERMISSION = new Set(['bash', 'write_file', 'str_replace']); // read
 // The API key must not reach anything the model runs: `env`, a build script
 // that dumps its environment, anything — tool output is clipped into the pane,
 // written to the messages file and re-sent on --continue.
-const { OPENROUTER_API_KEY, ...childEnv } = process.env;
+const { OPENROUTER_API_KEY, SWARMEYE_API_KEY, ...childEnv } = process.env;
 
 /* Every file tool resolves its path through here. Absolute paths and `../`
  * escapes are refused, so one tool call can't reach ~/.ssh, SwarmEye's own
- * config.json (openrouterKey in plaintext) or ~/.claude/.credentials.json.
+ * config.json or ~/.claude/.credentials.json.
  * Credential paths that could sit inside a workspace are denied by name too. */
 const DENY_RE = /(^|\/)(\.ssh|\.aws|\.gnupg)(\/|$)|(^|\/)\.credentials\.json$/;
 function resolveInCwd(p) {
@@ -303,11 +347,21 @@ function askPermission(name, input) {
 async function request(cancel) {
   for (let attempt = 0; ; attempt++) {
     let res;
+    // the wall-clock half of the t/s reading (tpsOf): this attempt only, so a
+    // retried request is not timed from the one that failed
+    const startedAt = Date.now();
     try {
       res = await fetch(API_URL, {
         method: 'POST',
-        headers: { Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model, messages, tools: TOOLS, stream: true, max_tokens: MAX_TOKENS, usage: { include: true } }),
+        headers: { 'Content-Type': 'application/json', ...(KEY ? { Authorization: 'Bearer ' + KEY } : {}) },
+        // `usage: { include: true }` is an OpenRouter extension; every other
+        // OpenAI-compatible server wants stream_options instead
+        body: JSON.stringify({
+          model, messages, tools: TOOLS, stream: true,
+          ...(IS_OPENAI ? { max_completion_tokens: MAX_TOKENS } : { max_tokens: MAX_TOKENS }),
+          ...(EFFORT_RE.test(args.effort) ? { reasoning_effort: args.effort } : {}),
+          ...(IS_OPENROUTER ? { usage: { include: true } } : { stream_options: { include_usage: true } }),
+        }),
         // the timeout covers this one request — tool runs and permission
         // waits between requests must not count against it
         signal: AbortSignal.any([cancel, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
@@ -333,6 +387,8 @@ async function request(cancel) {
     let reasoning = false;
     const calls = new Map(); // index -> {id, name, args}
     let usage = null;
+    // llama.cpp's own timings, alongside the usage chunk that ends its stream
+    let timings = null;
     let buf = '';
     const decoder = new TextDecoder();
     for await (const chunk of res.body) {
@@ -350,11 +406,16 @@ async function request(cancel) {
         if (ev.id) id = ev.id;
         if (ev.model) respModel = ev.model;
         if (ev.usage) usage = ev.usage;
+        if (ev.timings) timings = ev.timings;
         const delta = (ev.choices && ev.choices[0] && ev.choices[0].delta) || {};
-        // thinking models stream a reasoning channel — shown dim, not stored
-        if (typeof delta.reasoning === 'string' && delta.reasoning) {
+        // thinking models stream a reasoning channel — shown dim, not stored.
+        // OpenRouter calls it `reasoning`, vLLM/Ollama `reasoning_content`.
+        const think = typeof delta.reasoning === 'string' && delta.reasoning
+          ? delta.reasoning
+          : (typeof delta.reasoning_content === 'string' ? delta.reasoning_content : '');
+        if (think) {
           if (!reasoning) { out(dim('\n· ')); reasoning = true; }
-          out(dim(delta.reasoning.replace(/\n/g, '\n· ')));
+          out(dim(think.replace(/\n/g, '\n· ')));
         }
         if (typeof delta.content === 'string' && delta.content) {
           if (reasoning) { out('\n'); reasoning = false; }
@@ -375,7 +436,7 @@ async function request(cancel) {
       try { parsed = JSON.parse(c.args); } catch { /* left null; the tool reports it */ }
       return { ...c, parsed };
     });
-    return { id, respModel, text, toolCalls, usage };
+    return { id, respModel, text, toolCalls, usage, timings, wallMs: Date.now() - startedAt };
   }
 }
 
@@ -388,7 +449,7 @@ async function runTurn() {
   try {
     for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
       const r = await request(turnAbort.signal);
-      appendTranscript(r.id || 'gen_' + Date.now(), r.respModel || model, r.text, r.toolCalls, r.usage);
+      appendTranscript(r.id || 'gen_' + Date.now(), r.respModel || model, r.text, r.toolCalls, r.usage, r.timings, r.wallMs);
       if (!r.toolCalls.length) {
         messages.push({ role: 'assistant', content: r.text });
         persistMessages();

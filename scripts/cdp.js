@@ -17,15 +17,30 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /* Boots Electron on a throwaway profile and resolves once its window has a
  * CDP target. Resolves to { cdp, stop } — call stop() when done, always. */
-async function launchApp({ port = 9333, env = {}, onStderr, seedConfig } = {}) {
+/* A packaged build instead of the source tree: a `.app` bundle (its one
+ * executable in Contents/MacOS) or the executable itself. Packaging is where
+ * asar paths, unpacked scripts and bundled files break while `npm start` keeps
+ * working — so the same checks run against what actually ships. */
+function appExecutable(appPath) {
+  if (!appPath.endsWith('.app')) return appPath;
+  const dir = path.join(appPath, 'Contents', 'MacOS');
+  const [exe] = fs.readdirSync(dir);
+  if (!exe) throw new Error('no executable in ' + dir);
+  return path.join(dir, exe);
+}
+
+async function launchApp({ port = 9333, env = {}, onStderr, seedConfig, appPath } = {}) {
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'swarmeye-dev-'));
   /* A blank profile is not the app anyone runs. An empty rail is
    * indistinguishable from a rail that threw on its first workspace tile —
    * which is exactly the bug that shipped in 3.0.0 — so a caller can drop a
    * config in and get an app with something in it. */
   if (seedConfig) fs.copyFileSync(seedConfig, path.join(userData, 'config.json'));
-  const electron = require(path.join(ROOT, 'node_modules', 'electron'));
-  const child = spawn(electron, [ROOT, `--remote-debugging-port=${port}`, `--user-data-dir=${userData}`], {
+  const flags = [`--remote-debugging-port=${port}`, `--user-data-dir=${userData}`];
+  const [bin, args] = appPath
+    ? [appExecutable(path.resolve(appPath)), flags]
+    : [require(path.join(ROOT, 'node_modules', 'electron')), [ROOT, ...flags]];
+  const child = spawn(bin, args, {
     cwd: ROOT,
     env: { ...process.env, ...env },
     stdio: ['ignore', 'pipe', 'pipe'],

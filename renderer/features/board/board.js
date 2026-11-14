@@ -230,38 +230,44 @@ export const Board = (() => {
   // board.js and openrouter.js import each other, so whichever the module
   // graph enters first sees the other half-built: nothing here may read
   // OpenRouterUI at load time. The harness options are filled on first sync.
-  const isOrPick = () => OpenRouterUI.isOpenRouter(modelSel.value);
+  // every non-Claude model picks a harness — a local one included, and it
+  // stays local whichever CLI is chosen (openrouter.js withHarness)
+  const isOrPick = () => OpenRouterUI.canPickHarness(modelSel.value);
 
-  /* An OpenRouter pick runs a bare harness: main drops `--effort` for those
+  /* A non-Claude pick runs a bare harness: main drops `--effort` for those
    * models and there is no Claude Code footer to `/focus`, so the two controls
    * the scheduler would ignore grey out rather than lie — the same rule the
    * launch card applies (launcher.js fillModels). The Harness picker is the
    * mirror image: it only means anything here, so it appears only here. */
   function syncModelDeps() {
     const or = isOrPick();
+    // effort and /focus are Claude Code's, so they grey out for every
+    // non-Claude pick, local ones included
+    const bare = OpenRouterUI.isOpenRouter(modelSel.value);
     if (or && !harnessSel.options.length) {
       for (const [prefix, label] of OpenRouterUI.HARNESSES) harnessSel.add(new Option(label, prefix));
     }
     harnessSel.hidden = !or;
-    effortSel.disabled = or;
-    focusToggle.disabled = or;
-    effortSel.dataset.tip = or
-      ? 'effort is Claude-only — OpenRouter models ignore it'
+    effortSel.disabled = bare;
+    focusToggle.disabled = bare;
+    effortSel.dataset.tip = bare
+      ? 'effort is Claude-only — these models ignore it'
       : 'Claude reasoning effort for this task';
-    focusToggle.parentElement.dataset.tip = or
-      ? '/focus is Claude Code only — an OpenRouter agent has no footer to toggle'
+    focusToggle.parentElement.dataset.tip = bare
+      ? '/focus is Claude Code only — a bare agent has no footer to toggle'
       : '';
     updateAutoHint();
   }
 
   /* What the model picker plus the harness picker mean together: the select
-   * only ever carries clean's 'oc:' spelling (OpenRouterUI.install), so the
-   * harness chosen beside it replaces that prefix on the way out. Like the
-   * launch card, the pick is a one-off for this task and never rewrites the
-   * remembered habit. */
+   * only ever carries the clean spellings ('oc:' for a catalog model, 'lm:'
+   * for one on the user's endpoint — OpenRouterUI.install/installLocal), so
+   * the harness chosen beside it replaces that prefix on the way out, keeping
+   * the model on the server it is served by. Like the launch card, the pick
+   * is a one-off for this task and never rewrites the remembered habit. */
   function pickedModel() {
     if (!isOrPick() || !harnessSel.value) return modelSel.value;
-    return harnessSel.value + OpenRouterUI.slugOf(modelSel.value);
+    return OpenRouterUI.withHarness(modelSel.value, harnessSel.value);
   }
 
   // rebuilds the category select from the currently chosen workspace's

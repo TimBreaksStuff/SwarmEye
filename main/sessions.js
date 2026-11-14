@@ -1,6 +1,6 @@
 const path = require('path');
 const fs = require('fs');
-const { IS_WIN, SHELL, exec, spawnDetachedShell, toShellPath } = require('./platform');
+const { IS_WIN, SHELL, exec, spawnDetachedShell, toShellPath, shQuote } = require('./platform');
 
 /* macOS: node-pty's darwin prebuild execs a separate `spawn-helper` binary
  * to set up the pty before exec'ing the real command. Some zip
@@ -21,6 +21,12 @@ if (!IS_WIN) {
 const pty = require('node-pty');
 const config = require('./config');
 const providers = require('./providers');
+const local = require('./local');
+const openai = require('./openai');
+const codex = require('./codex');
+const grok = require('./grok');
+const kiro = require('./kiro');
+const cursor = require('./cursor');
 const { pickName } = require('./names');
 
 /* Sessions run inside a dedicated tmux server (socket "swarmeye" — see
@@ -144,6 +150,27 @@ const EXTENDED_KEYS_LINE = 'set -g extended-keys on';
  * keep behaving exactly as it did. */
 const EXIT_EMPTY_LINE = 'set -g exit-empty off';
 
+/* Start the server, from a directory nothing deletes, before any session is
+ * created on it. Every `new-session` in this app is preceded by one of these.
+ *
+ * A tmux server keeps the working directory of whichever process started it,
+ * for its whole life. Left implicit, that process is the first agent's own
+ * `new-session`, standing in that agent's folder — which for a worktree agent
+ * is a tree that is removed the moment its pane is closed. From then on the
+ * server's own cwd is a deleted directory and *every* pane it opens afterwards
+ * is born there rather than where it was told: `claude` prints "The current
+ * working directory was deleted" and exits before drawing a frame, so every
+ * agent started for the rest of that server's life reads a bare [exited].
+ * exit-empty keeps such a server up until the machine restarts.
+ *
+ * The subshell is what roots the server without moving the shell that is
+ * launching the agent. `unset` names a variable the server must never see —
+ * the OpenRouter key, which tmux would otherwise keep in the server's
+ * environment (and in `ps`) for as long as it runs. */
+function startServer(unset) {
+  return `(cd ~ 2>/dev/null || cd /; ${unset ? `env -u ${unset} ` : ''}${TMUX} start-server 2>/dev/null); `;
+}
+
 /* IPC-supplied terminal dimensions end up inside a shell command line —
  * force them to sane integers no matter what the renderer sent. */
 function toDim(v, fallback, max) {
@@ -199,17 +226,27 @@ function scopeDeny(cwd, want) {
  * agent's shell can't find is the common cause and used to be invisible — the
  * command died on "not found" before anything was drawn and tmux took the
  * message down with the session, leaving a bare [exited]. */
-function cannotLaunch(harness) {
-  const bin = providers.missingBin(harness);
+function cannotLaunch(harness, otherwise) {
+  // a local agent runs the clean agent's script, so it needs the same binary
+  const bin = providers.missingBin(harness === 'local' || harness === 'openai' ? 'clean' : harness);
   const why = bin
     ? `${bin} is not on PATH in the agent shell — install it, then restart SwarmEye`
-    : 'OpenRouter key missing or app path not shell-safe';
+    : otherwise || 'OpenRouter key missing or app path not shell-safe';
   // `read` holds the pane on the message: a command that exits takes its tmux
   // session down before the client has drawn a frame, so anything it printed
   // is lost — which is what made this message invisible until now. Enter
   // dismisses it. The trailing `#` comments out the --settings flag
   // decorateCmd appends after the command it is given.
   return `echo ${harness} agent: ${why}; read -r _; #`;
+}
+
+/* opencode or pi, on either upstream: the OpenRouter spellings providers.js
+ * decodes, and the local ones local.js does. Both flags this answers are
+ * about the CLI, not about who serves the model — neither takes claude's
+ * `--settings`, and both resume by their own conversation id. */
+function isForeign(model) {
+  return providers.isForeign(model) || !!local.foreignHarness(model) || !!codex.harnessOf(model)
+    || !!grok.harnessOf(model) || !!kiro.slugOf(model) || !!cursor.slugOf(model);
 }
 
 /* --allow-dangerously-skip-permissions is opt-in (⌨ Options) — without it
@@ -225,6 +262,19 @@ function cannotLaunch(harness) {
  * every agent started afterward. `--model` only affects this one process.
  * Already whitelisted server-side (main.js task:create) — re-checked here
  * since it lands directly in a shell command line. */
+const NO_ENDPOINT = 'no endpoint saved — set one in Options, then relaunch';
+const NO_OPENAI_KEY = 'no OpenAI key saved — add one in Options, then relaunch';
+const NO_CODEX = 'run `codex login` in a terminal, then Connect in Options and relaunch';
+const NO_GROK = 'run `grok login` in a terminal, then Connect in Options and relaunch';
+const NO_KIRO = 'run `kiro-cli login` in a terminal, then Connect in Options and relaunch';
+const NO_CURSOR = 'run `cursor-agent login` in a terminal, then Connect in Options and relaunch';
+/* A subscription run in somebody else's CLI needs that CLI's own login, which
+ * SwarmEye cannot see — so this message is what a *null command* means here
+ * (a missing binary, an unsafe path). The sign-in itself fails later, visibly,
+ * in the CLI's own screen inside the pane. */
+const NO_SUB_CLI = 'install it, and log it in to that subscription '
+  + '(`opencode auth login`, or /login inside pi), then relaunch';
+
 function claudeBase({ model, role, effort, orSkills, continueFrom, resumeId } = {}) {
   let cmd = config.load().skipPermissions ? 'claude --allow-dangerously-skip-permissions' : 'claude';
   const preset = roles.get(role);
@@ -238,6 +288,96 @@ function claudeBase({ model, role, effort, orSkills, continueFrom, resumeId } = 
   // --continue itself). A null command (key gone since the create-time
   // check, unsafe script path) becomes a visible one-line failure in the
   // pane rather than a silent fall-through to a Claude launch nobody picked.
+  // an 'lm:<id>' value is the same clean agent pointed at the user's own
+  // OpenAI-compatible server (main/local.js) instead of openrouter.ai. It
+  // comes first because everything below it assumes an OpenRouter model, and
+  // it fails the same way: a visible line in the pane, never a fall-through
+  // to a Claude launch billed to an account nobody picked.
+  const localSlug = local.slugOf(effectiveModel);
+  if (localSlug) {
+    return local.cmd(localSlug, { system: (preset && preset.prompt) || '', yolo: !!config.load().skipPermissions, skills: orSkills })
+      || cannotLaunch('local', NO_ENDPOINT);
+  }
+  // the same endpoint in one of the two foreign CLIs ('lm-opencode:',
+  // 'lm-pi:'): providers.js builds those commands, local.js only adds the
+  // endpoint they are pointed at. Same resume pair as their OpenRouter
+  // spellings below, and the same visible failure.
+  const localOpencode = local.opencodeSlugOf(effectiveModel);
+  if (localOpencode) {
+    return local.opencodeCmd(localOpencode, { yolo: !!config.load().skipPermissions, continueFrom, resumeId, skills: orSkills })
+      || cannotLaunch('opencode', NO_ENDPOINT);
+  }
+  const localPi = local.piSlugOf(effectiveModel);
+  if (localPi) {
+    return local.piCmd(localPi, { system: (preset && preset.prompt) || '', continueFrom, resumeId, skills: orSkills })
+      || cannotLaunch('pi', NO_ENDPOINT);
+  }
+  // an 'oai:<id>' value is that same clean agent pointed at api.openai.com
+  // (main/openai.js), billed per token to the user's own OpenAI key. Above
+  // the OpenRouter branches for the reason the local ones are: everything
+  // below assumes an OpenRouter model, and this fails visibly instead.
+  // 'codex:<slug>' is the OpenAI Codex CLI on the user's ChatGPT
+  // subscription (main/codex.js) — a foreign harness like opencode and pi,
+  // wrapped by agent/codex-agent.js so its rollout becomes SwarmEye's two
+  // artifacts. resumeId is Codex's own conversation id, which only it can
+  // reopen; there is no key of any kind on this path.
+  const codexSlug = codex.slugOf(effectiveModel);
+  if (codexSlug) {
+    return codex.cmd(codexSlug, { system: (preset && preset.prompt) || '', yolo: !!config.load().skipPermissions, resumeId })
+      || cannotLaunch('codex', NO_CODEX);
+  }
+  // 'grok:<slug>' is the same shape one upstream over: the xAI Grok Build CLI
+  // on the user's SuperGrok / X Premium+ subscription (main/grok.js), wrapped
+  // by agent/grok-agent.js so its session log becomes SwarmEye's two
+  // artifacts. resumeId is Grok's own session UUID; no key on this path either.
+  const grokSlug = grok.slugOf(effectiveModel);
+  if (grokSlug) {
+    return grok.cmd(grokSlug, { system: (preset && preset.prompt) || '', yolo: !!config.load().skipPermissions, resumeId })
+      || cannotLaunch('grok', NO_GROK);
+  }
+  // 'kiro:<id>' is AWS's Kiro CLI on the user's Kiro plan (main/kiro.js),
+  // wrapped by agent/kiro-agent.js. No role prompt: Kiro has no flag for one.
+  const kiroSlug = kiro.slugOf(effectiveModel);
+  if (kiroSlug) {
+    return kiro.cmd(kiroSlug, { yolo: !!config.load().skipPermissions, resumeId }) || cannotLaunch('kiro', NO_KIRO);
+  }
+  // 'cursor:<id>' is the Cursor CLI on the user's Cursor plan (main/cursor.js),
+  // wrapped by agent/cursor-agent.js. No role prompt: it has no flag for one.
+  const cursorSlug = cursor.slugOf(effectiveModel);
+  if (cursorSlug) {
+    return cursor.cmd(cursorSlug, { yolo: !!config.load().skipPermissions, resumeId })
+      || cannotLaunch('cursor', NO_CURSOR);
+  }
+  // the same two subscriptions in opencode or pi instead of in their own CLI
+  // ('codex-opencode:', 'codex-pi:', 'grok-opencode:', 'grok-pi:'). The
+  // command builders are providers.js's, exactly as they are for the local
+  // spellings above; codex.js and grok.js only name the upstream — and the
+  // credential is that CLI's own subscription login, never a key of ours.
+  const codexOpencode = codex.opencodeSlugOf(effectiveModel);
+  if (codexOpencode) {
+    return codex.opencodeCmd(codexOpencode, { yolo: !!config.load().skipPermissions, continueFrom, resumeId, skills: orSkills })
+      || cannotLaunch('opencode', NO_SUB_CLI);
+  }
+  const codexPi = codex.piSlugOf(effectiveModel);
+  if (codexPi) {
+    return codex.piCmd(codexPi, { system: (preset && preset.prompt) || '', continueFrom, resumeId, skills: orSkills })
+      || cannotLaunch('pi', NO_SUB_CLI);
+  }
+  const grokOpencode = grok.opencodeSlugOf(effectiveModel);
+  if (grokOpencode) {
+    return grok.opencodeCmd(grokOpencode, { yolo: !!config.load().skipPermissions, continueFrom, resumeId, skills: orSkills })
+      || cannotLaunch('opencode', NO_SUB_CLI);
+  }
+  const grokPi = grok.piSlugOf(effectiveModel);
+  if (grokPi) {
+    return grok.piCmd(grokPi, { system: (preset && preset.prompt) || '', continueFrom, resumeId, skills: orSkills })
+      || cannotLaunch('pi', NO_SUB_CLI);
+  }
+  const openaiSlug = openai.slugOf(effectiveModel);
+  if (openaiSlug) {
+    return openai.cmd(openaiSlug, { system: (preset && preset.prompt) || '', yolo: !!config.load().skipPermissions, skills: orSkills })
+      || cannotLaunch('openai', NO_OPENAI_KEY);
+  }
   const cleanSlug = providers.cleanSlugOf(effectiveModel);
   if (cleanSlug) {
     return providers.cleanCmd(cleanSlug, { system: (preset && preset.prompt) || '', yolo: !!config.load().skipPermissions, skills: orSkills })
@@ -263,19 +403,6 @@ function claudeBase({ model, role, effort, orSkills, continueFrom, resumeId } = 
     return providers.piCmd(piSlug, { system: (preset && preset.prompt) || '', continueFrom, resumeId, skills: orSkills })
       || cannotLaunch('pi');
   }
-  // an 'or:<slug>' value launches through OpenRouter: the model rides an env
-  // prefix (providers.js maps every tier alias to the one slug) rather than
-  // --model, and --effort stays off — Anthropic's adaptive-thinking request
-  // fields 400 on foreign upstreams. Every env token is regex-validated in
-  // providers.js under the same no-quotes rule as the strings below.
-  const orSlug = providers.slugOf(effectiveModel);
-  if (orSlug) {
-    const prefix = providers.envPrefix(orSlug);
-    // a null prefix (key cleared since launch) must not fall through to a
-    // plain claude launch billed to the Anthropic account nobody picked —
-    // restarts skip the create-time key check, so this is their gate
-    if (!prefix) return 'echo OpenRouter agent: key missing — cannot relaunch ' + orSlug;
-    cmd = prefix + cmd;
   // brackets are in the set for the 1M-context aliases ('opus[1m]') — and they
   // are why the value is double-quoted: tmux runs this command through the
   // user's login shell, where a bare `sonnet[1m]` is a glob with no match, and
@@ -283,12 +410,12 @@ function claudeBase({ model, role, effort, orSkills, continueFrom, resumeId } = 
   // The agent then never starts and the pane reads [exited]. The quotes are
   // safe for the same reason --append-system-prompt's are: the value cannot
   // contain a quote, $, backtick or backslash.
-  } else if (effectiveModel && /^[a-zA-Z0-9._[\]-]+$/.test(effectiveModel)) cmd += ` --model "${effectiveModel}"`;
+  if (effectiveModel && /^[a-zA-Z0-9._[\]-]+$/.test(effectiveModel)) cmd += ` --model "${effectiveModel}"`;
   // effort is a launch flag for the same reason model is: a typed `/effort
   // <level>` saves as the user's default for new sessions (CLI 2.1.x), so one
   // low-effort task would bleed into every agent started afterward. The flag
   // only knows the five named levels — ultracode/auto still go in typed.
-  if (!orSlug && effort && EFFORT_FLAGS.includes(effort)) cmd += ' --effort ' + effort;
+  if (effort && EFFORT_FLAGS.includes(effort)) cmd += ' --effort ' + effort;
   // roles are a launch flag rather than a typed first message: --append-system-prompt
   // costs no turn and cannot collide with the task board's own prompt injection.
   // The texts are ours and contain no shell metacharacters — that is what
@@ -313,6 +440,7 @@ class PtyManager {
     this.shuttingDown = false;
     this.replacing = new Set(); // ids killed by restart() — their exit must not orphan a task
     this.keeperUp = false; // Windows: is the WSL keeper client running (see _ensureKeeper)
+    this.serverSwept = false; // has an idle tmux server been cleared this run (see attachExisting)
   }
 
   /* Windows only. WSL powers the distro down once its last *client* exits —
@@ -420,6 +548,24 @@ class PtyManager {
       if (!name) continue;
       alive.add(name);
       if (clients && clients !== '0') attached.add(name);
+    }
+    /* An empty server is worth nothing and can be worth less than nothing: a
+     * server started before _launch's startServer existed is still standing in
+     * whatever folder its first agent ran in, and once that folder is gone
+     * every session it opens is born in a deleted directory (see startServer).
+     * There is no way to ask tmux where a server stands and no way to move it,
+     * so the one cure is a fresh server — and with no sessions on it, taking
+     * this one costs nothing at all. exit-empty is why it is still here.
+     *
+     * Once per app run, and only with no pty of our own open: `session:list`
+     * comes round again on every renderer reload, and a launch caught between
+     * its start-server and its new-session would otherwise lose the server it
+     * just made — and make the next one from the agent's folder, which is the
+     * very thing startServer exists to prevent. */
+    if (!alive.size && !this.serverSwept && !this.sessions.size) {
+      this.serverSwept = true;
+      await exec(`${TMUX} kill-server 2>/dev/null; true`);
+      this.debugLog('[ptys] killed the idle tmux server — the next agent starts a fresh one');
     }
     const restored = [];
     const dead = [];
@@ -540,7 +686,7 @@ class PtyManager {
       // --settings flag it would refuse to start with. Resolved the way
       // claudeBase resolves it: an explicit pick, else the role's default.
       this.decorateCmd(id, claudeBase(opts),
-      { settings: !providers.isForeign(opts.model || (roles.get(opts.role) || {}).model), denyEdit }));
+      { settings: !isForeign(opts.model || (roles.get(opts.role) || {}).model), denyEdit }));
   }
 
   /* Does this folder have a previous Claude conversation to continue?
@@ -578,12 +724,13 @@ class PtyManager {
     // a clean agent (oc:) resumes from its own persisted conversation, named
     // by the previous session's id — main.js only passes continueFrom when
     // that file really exists. hasHistory only knows claude's transcripts.
-    const clean = !!providers.cleanSlugOf(model || (roles.get(role) || {}).model);
+    const launchedWith = model || (roles.get(role) || {}).model;
+    const clean = !!(providers.cleanSlugOf(launchedWith) || local.slugOf(launchedWith) || openai.slugOf(launchedWith));
     // opencode and pi resume by their *own* conversation id, which their
     // adapter recorded — main.js passes it as resumeId, and only its presence
     // makes this a resume. They never take claude's `--continue`, a flag both
     // of them refuse to start with.
-    const foreign = providers.isForeign(model || (roles.get(role) || {}).model);
+    const foreign = isForeign(launchedWith);
     const resumed = resume
       ? (foreign ? !!resumeId : clean ? !!continueFrom : await this.hasHistory(cwd))
       : false;
@@ -691,7 +838,8 @@ class PtyManager {
     // got an empty key, and every bare-harness agent died on its own "key is
     // not set" line, in a session tmux tore down before the message could be
     // drawn. Escaping leaves the expansion to the shell that has the value.
-    const keyVar = cmd ? providers.keyEnv(meta.model) : null;
+    // an 'lm:' agent's key (when its endpoint wants one) travels the same way
+    const keyVar = cmd ? (providers.keyEnv(meta.model) || local.keyEnv(meta.model) || openai.keyEnv(meta.model)) : null;
     const keyRef = IS_WIN ? '\\$' : '$';
     // SwarmEye may itself have been launched from a Claude Code session, and
     // that parent stamps CLAUDE_CODE_CHILD_SESSION on everything below it. An
@@ -703,13 +851,41 @@ class PtyManager {
     // documented override on the socket instead.
     const PERSIST = 'CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1';
     const attach = `exec ${TMUX} attach-session -t '=${meta.tmuxName}'`;
+    // the key is stripped from the process that starts the server: tmux keeps
+    // the environment of that one for the server's whole life (see startServer)
+    const rootServer = startServer(keyVar && keyVar.name);
+    /* And the belt to those braces: the agent walks into its own folder rather
+     * than trusting the one tmux handed it. Where a pane starts is decided by
+     * a machine-wide process this launch does not own, and when that goes
+     * wrong it goes wrong silently — `cd` to an absolute path works from a
+     * deleted directory, so this holds even on a server already standing in
+     * one, and `new-session -c` does not (tested: a poisoned server puts the
+     * pane in "." whatever it is asked for).
+     *
+     * Two levels of quoting, one helper each, so a workspace named with an
+     * apostrophe is not a shell injection: shQuote here is the pane shell's
+     * quoting, and the shQuote around the whole command is the login shell's.
+     * That outer one replaces the hand-written `'...'` this used to be and is
+     * character-for-character the same string for every command that obeys the
+     * no-quotes rule stated above — which is all of them.
+     *
+     * A folder gone missing between spawn()'s existsSync and this line holds
+     * the pane on the reason the way cannotLaunch does: a pane that closes on
+     * an unread message is exactly how this whole class of failure hid. */
+    const paneCwd = toShellPath(meta.cwd); // identity on macOS, the WSL spelling on Windows
+    const cdIn = paneCwd
+      ? `cd ${shQuote(paneCwd)} || { echo SwarmEye: this agent folder is gone:`
+        + ` ${shQuote(paneCwd)}; read -r _; exit 1; }; `
+      : ''; // no path the shell can reach — leave the pane where tmux put it
+    const newSession = (flags) => `${TMUX} new-session ${flags} -s ${meta.tmuxName}`
+      + ` -x ${cols} -y ${rows} -e ${PERSIST}`;
     const script = this.tmuxOk
       ? (cmd
         ? (keyVar
-          ? `env -u ${keyVar.name} ${TMUX} start-server 2>/dev/null; `
-            + `${TMUX} new-session -Ad -s ${meta.tmuxName} -x ${cols} -y ${rows}`
-            + ` -e ${PERSIST} -e ${keyVar.name}="${keyRef}${keyVar.name}" '${cmd}'; ${attach}`
-          : `exec ${TMUX} new-session -A -s ${meta.tmuxName} -x ${cols} -y ${rows} -e ${PERSIST} '${cmd}'`)
+          ? rootServer
+            + newSession(`-Ad -e ${keyVar.name}="${keyRef}${keyVar.name}"`)
+            + ` ${shQuote(cdIn + cmd)}; ${attach}`
+          : `${rootServer}exec ${newSession('-A')} ${shQuote(cdIn + cmd)}`)
         : attach)
       : `exec ${cmd || 'claude'}`;
     // Windows reaches the agent through WSL, which takes the working
@@ -787,6 +963,19 @@ class PtyManager {
     const sessions = { ...(cfg.sessions || {}) };
     delete sessions[id];
     config.patch({ sessions });
+  }
+
+  /* What is known about a live session — its name, its workspace, its cwd —
+   * for the modules that report on one without owning it (main/telegram). Null
+   * once the pane is gone. */
+  info(id) {
+    const s = this.sessions.get(id);
+    return s ? s.session : null;
+  }
+
+  // every live session's info(), for the Telegram bridge's /agents
+  list() {
+    return [...this.sessions.values()].map((s) => s.session);
   }
 
   rename(id, agentName) {
@@ -876,4 +1065,4 @@ class PtyManager {
   }
 }
 
-module.exports = { PtyManager, claudeProjectDirName, TMUX };
+module.exports = { PtyManager, claudeProjectDirName, TMUX, startServer };

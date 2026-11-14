@@ -22,6 +22,14 @@ export let autoOrganize = true;
 // to answer one boolean
 export let skipPermissions = false;
 
+// "Claude diff sidebar" option in ⌨ Options — off by default. Claude Code
+// opens its own live git-diff panel down the right half of the terminal, and
+// there is no setting, flag or env var that turns it off: the only switch is
+// its /diff command. So closeDiffPanel types that once per pane when this is
+// off, which is why the flag lives here rather than in main — the buffer scan
+// that decides must not wait on IPC, same as skipPermissions
+export let claudeDiffPanel = false;
+
 // longest agent name a rename can produce — the header row has one line of
 // room, and anything longer only ever showed as ellipsis
 export const NAME_MAX = 20;
@@ -37,11 +45,7 @@ export const icon = (paths) =>
 // "Show cost & context panel" option in ⌨ Options — off by default, since the
 // panel costs every pane two rows of terminal height
 export let showUsagePanel = false;
-// newest 5-hour usage window ({usedPct, resetsAt}), pushed by app.js — the
-// denominator for each agent's share of the quota
-export let usageWindow = null;
-// every pane currently alive, so one pane's share can be measured against
-// what the whole swarm burned in the same window
+// every pane currently alive — the reclaim pass and the teardown walk it
 export const livePanes = new Set();
 
 // Claude Code compacts against a 200k window; a session that ever reports a
@@ -49,8 +53,6 @@ export const livePanes = new Set();
 // re-scales itself instead of guessing per model id.
 export const CONTEXT_WINDOW = 200000;
 export const CONTEXT_WINDOW_LARGE = 1000000;
-export const FIVE_HOURS_MS = 5 * 60 * 60 * 1000;
-export const TOOL_TRAIL_MAX = 3;
 
 /* Claude Code's own Task subagents. They are invisible in a terminal — the
  * parent's pane is where all of their output lands — so the `Task` calls the
@@ -274,7 +276,7 @@ export function prettyModelName(id) {
 
 /* ---- the option flags, and the only way to move them ----
  *
- * These five are read all over this folder and written by exactly one caller,
+ * These six are read all over this folder and written by exactly one caller,
  * the Options panel, through Pane's statics. They used to be plain `let`s that
  * pane.js assigned to across the file boundary, which the shared script scope
  * allowed and a module does not. The setters are the same writes with a name.
@@ -283,5 +285,5 @@ export function prettyModelName(id) {
 export function setShowInitialCommand(on) { showInitialCommand = !!on; }
 export function setAutoOrganize(on) { autoOrganize = !!on; }
 export function setSkipPermissions(on) { skipPermissions = !!on; }
+export function setClaudeDiffPanel(on) { claudeDiffPanel = !!on; }
 export function setShowUsagePanel(on) { showUsagePanel = !!on; }
-export function setUsageWindow(win) { usageWindow = win || null; }

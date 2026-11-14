@@ -1,0 +1,24 @@
+<!-- The rail's Grok section — the third provider block, under Anthropic and
+     OpenRouter. Hidden until a Grok catalog exists (Options → Connect), the
+     way the OpenRouter block waits for a key.
+
+     It carries no percentage bar on purpose: x.ai reports no allowance figure
+     for a subscription, so there is nothing to fill one with. What it shows is
+     the usage period x.ai does report, the spend Grok itself recorded inside
+     it, and — only for an account that has one — the on-demand cap, which is
+     the one number here a bar can honestly be drawn against. -->
+<template data-mount="rail-usage-grok">
+  <div class="u-title" id="grok-usage-title" hidden><span>Grok</span></div>
+  <div id="usage-grok" hidden>
+    <div class="u-row" id="u-grok-period">
+      <div class="u-head"><span class="u-label" id="usage-grok-period-label">Period</span><span class="u-pct" id="usage-grok-period-pct"></span><span class="u-in" id="usage-grok-period-in"></span></div>
+    </div>
+    <div class="u-row" id="u-grok-today">
+      <div class="u-head"><span class="u-label">Today</span><span class="u-in" id="usage-grok-today-in"></span></div>
+    </div>
+    <div class="u-row" id="u-grok-ondemand" hidden>
+      <div class="u-head"><span class="u-label">On-demand</span><span class="u-pct" id="usage-grok-ondemand-pct"></span><span class="u-in" id="usage-grok-ondemand-in"></span></div>
+      <span class="u-track" id="usage-grok-ondemand"><span class="u-fill"></span></span>
+    </div>
+  </div>
+</template>

@@ -20,6 +20,7 @@
  *   node scripts/boot-check.js            # boot, report, exit 1 on anything
  *   node scripts/boot-check.js --blank    # ...on an empty profile instead
  *   node scripts/boot-check.js --probe 'expression'   # ...and print this too
+ *   node scripts/boot-check.js --app dist/mac-arm64/SwarmEye.app   # ...a packaged build
  */
 
 const path = require('path');
@@ -43,9 +44,13 @@ async function main() {
   const probe = probeIndex > -1 ? process.argv[probeIndex + 1] : null;
 
   const blank = process.argv.includes('--blank');
+  const appIndex = process.argv.indexOf('--app');
+  const appPath = appIndex > -1 ? process.argv[appIndex + 1] : undefined;
+  if (appIndex > -1 && !appPath) throw new Error('--app needs a path to a packaged build');
   const problems = [];
   const { cdp, stop } = await launchApp({
     seedConfig: blank ? undefined : FIXTURE,
+    appPath,
     onStderr: (s) => {
       for (const line of s.split('\n')) {
         const t = line.trim();

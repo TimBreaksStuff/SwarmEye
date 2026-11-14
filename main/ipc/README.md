@@ -12,7 +12,7 @@ registrar with the same `deps`:
 ```js
 registerIpc({
   get win() { return win; },      // a getter: macOS rebuilds the window
-  ptys, usage, ptysReady, hooks, git, health, updates, skills, speech,
+  ptys, usage, ptysReady, hooks, git, health, updates, skills, speech, telegram,
   sendToWin, debugLog, setVisibleSessions,
 })
 ```
@@ -26,7 +26,15 @@ stored per task by `main/tasklogs.js` and fetched one id at a time over
 |---|---|
 | `config.js` | `config:*`, `template:*`, `app:relaunch`, `app:version` |
 | `openrouter.js` | `openrouter:*` |
-| `workspaces.js` | `workspace:*`, `areas:read`, `preview:*`, `git:*` |
+| `local.js` | `local:*` |
+| `codex.js` | `codex:*` |
+| `grok.js` | `grok:*` |
+| `kiro.js` | `kiro:*` |
+| `cursor.js` | `cursor:*` |
+| `openai.js` | `openai:*` |
+| `telegram.js` | `telegram:*` |
+| `workspaces.js` | `workspace:*`, `areas:read`, `preview:*`, `git:*`, `attach:image` |
+| `files.js` | `files:*` — the file explorer dock |
 | `tasks.js` | `task:*`, `coordinator:split`, `orchestrator:*` |
 | `sessions.js` | `session:*`, `sessions:visible`, `roles:list`, `models:list` |
 | `skills.js` | `skills:*` |

@@ -15,6 +15,7 @@
 import { Confirm } from '../../lib/confirm.js';
 import { toast } from '../../lib/toast.js';
 import { Preview } from '../preview/preview.js';
+import { Explorer } from '../explorer/explorer.js';
 
 /* { state, grid, syncGrid, syncChrome, panesForWs } — app.js owns the state
  * and the two repaints; this owns what happens to the list. */
@@ -30,6 +31,7 @@ export async function selectWorkspace(id) {
   ctx.state.selectedWorkspaceId = id;
   await window.swarm.selectWorkspace(id);
   Preview.setWorkspace(id); // each workspace remembers its own preview address
+  Explorer.setWorkspace(id); // the tree is always the selected workspace's
   ctx.syncGrid();
   ctx.syncChrome();
 }
@@ -75,6 +77,7 @@ async function doRemoveWorkspace(id, agents = ctx.panesForWs(id)) {
   const res = await window.swarm.removeWorkspace(id);
   ctx.state.workspaces = res.workspaces;
   ctx.state.selectedWorkspaceId = res.selectedWorkspaceId;
+  Explorer.setWorkspace(res.selectedWorkspaceId);
   ctx.syncGrid();
   ctx.syncChrome();
   toast('workspace removed');
@@ -106,6 +109,7 @@ export async function addWorkspace() {
   if (res.canceled) return;
   ctx.state.workspaces = res.workspaces;
   if (res.selectedWorkspaceId) ctx.state.selectedWorkspaceId = res.selectedWorkspaceId;
+  Explorer.setWorkspace(ctx.state.selectedWorkspaceId);
   // the standard CLAUDE.md, if one is set and the folder had none of its own —
   // worth saying out loud, since it wrote a file into the user's repo
   if (res.template && res.template.copied) toast('CLAUDE.md added from your standard');

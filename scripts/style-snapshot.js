@@ -10,7 +10,7 @@
  * sheet, in cascade order. Two declarations can only ever fight each other if
  * they name the same property, so if each property's sequence is unchanged,
  * the winner is unchanged for every element — including the ones no snapshot
- * can reach because they are built at runtime (palette rows, board cards,
+ * can reach because they are built at runtime (board cards,
  * skill rows). It needs no rendering and has no noise floor at all.
  *
  * The default mode is the weaker, complementary one: walk the live DOM in
@@ -40,8 +40,7 @@ const VIEWS = {
   shell: '1',
   board: 'document.getElementById("board").hidden = false; 1',
   skills: 'document.getElementById("board").hidden = true; document.getElementById("skills-view").hidden = false; 1',
-  palette: 'document.getElementById("skills-view").hidden = true; document.getElementById("palette-pop").hidden = false; 1',
-  options: 'document.getElementById("palette-pop").hidden = true; document.getElementById("kbd-pop").hidden = false; 1',
+  options: 'document.getElementById("skills-view").hidden = true; document.getElementById("kbd-pop").hidden = false; 1',
   shortcuts: 'document.getElementById("kbd-pop").hidden = true; document.getElementById("kbd-shortcuts-pop").hidden = false; 1',
   coordinator: 'document.getElementById("kbd-shortcuts-pop").hidden = true; document.getElementById("coord-modal").hidden = false; 1',
   notifications: 'document.getElementById("coord-modal").hidden = true; document.getElementById("notif-panel").hidden = false; 1',

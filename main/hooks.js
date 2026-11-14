@@ -4,6 +4,10 @@ const fs = require('fs');
 const path = require('path');
 const config = require('./config');
 const providers = require('./providers');
+const local = require('./local');
+const openai = require('./openai');
+const codex = require('./codex');
+const grok = require('./grok');
 const { claudeProjectDirName } = require('./sessions');
 const { IS_WIN, exec, shQuote, toShellPath } = require('./platform');
 
@@ -62,8 +66,12 @@ const TOKEN_RE = new RegExp(`^[0-9a-f]{${TOKEN_BYTES * 2}}$`);
 const TRANSCRIPT_NAME_RE = /^[A-Za-z0-9_-]{8,64}(\.\d{1,4})?\.jsonl$/;
 
 /* The app's own harness transcripts, written beside hook-state under userData
- * (see agent/clean.js, agent/opencode-plugin.js, agent/pi-extension.ts). */
-const HARNESS_TRANSCRIPT_DIRS = ['clean-transcripts', 'opencode-transcripts', 'pi-transcripts'];
+ * (see agent/clean.js, agent/opencode-plugin.js, agent/pi-extension.ts,
+ * agent/codex-agent.js, agent/grok-agent.js). The list is providers.js's, not
+ * a second copy: this one had three of the five, and a wrapper whose directory
+ * is missing has every one of its Stop events dropped as out of bounds — no
+ * tokens, no context, no cost, which is what codex and grok panes got. */
+const HARNESS_TRANSCRIPT_DIRS = Object.values(providers.TRANSCRIPT_DIRS);
 
 /* What a tool call is *about*, for the pane's status line: the path for
  * anything that names one, the command for Bash, the URL for a fetch.
@@ -167,6 +175,22 @@ const FALLBACK_PRICE = { input: 3, output: 15 };
 
 function priceFor(model) {
   const id = String(model || '');
+  // a model on the user's own server costs nothing to run. It has to be asked
+  // first: a local id often has no '/' ('qwen3-coder:30b'), so without this it
+  // falls past every branch below into the Claude-tier fallback and invents
+  // spend at $3/$15 per million tokens.
+  if (local.isLocal(id)) return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+  // an OpenAI id has no '/' either ('gpt-5.2', 'o4-mini'), so it would fall
+  // the same way — into the Claude fallback, billed at Sonnet's rate instead
+  // of its own. main/openai.js carries the list prices the API will not serve.
+  const oai = openai.priceFor(id);
+  if (oai) return oai;
+  // a Codex agent runs on the ChatGPT subscription, so its turns carry no
+  // per-token bill at all — and its ids ('gpt-5.5') would otherwise be priced
+  // as a Claude tier for the same reason an OpenAI one would
+  if (codex.isCodex(id)) return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+  // and a Grok agent runs on the X subscription, for the same reason
+  if (grok.isGrok(id)) return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
   // an OpenRouter slug ('provider/model') prices from the fetched catalog —
   // exact rates, including the published cache read/write prices (carried as
   // cacheRead/cacheWrite, which the cost formula below prefers over the
@@ -176,6 +200,35 @@ function priceFor(model) {
   if (id.includes('/')) return providers.priceFor(id) || { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
   for (const [re, price] of MODEL_PRICES) if (re.test(id)) return price;
   return FALLBACK_PRICE;
+}
+
+/* Generation speed for one transcript entry, as the three SwarmEye harnesses
+ * record it: `swarmeye_tps` beside the token counts, `swarmeye_tps_wall`
+ * saying which of the two measurements it is. A Claude Code agent writes
+ * neither and has no reading at all — Anthropic reports no timing.
+ *
+ * false = the server's own decode rate (llama.cpp's `timings`, which the clean
+ * agent reads straight off the stream — prompt processing excluded). true =
+ * wall-clock across the whole response, which every other case falls back to
+ * (opencode and pi own their HTTP call, so a local server's timings never
+ * reach the adapter) and which reads lower for including prompt processing.
+ * Null when the entry carries no usable number. */
+function swarmeyeTps(u) {
+  const tps = Number(u && u.swarmeye_tps);
+  return tps > 0 ? { tps, wall: !!u.swarmeye_tps_wall } : null;
+}
+
+/* How full the context window is, when the harness measured it itself.
+ *
+ * The sum below — input + cache read + cache write of the newest main-chain
+ * turn — is the live context for a harness whose turn is one model call, which
+ * Claude Code's is. Grok's is not: one turn there is several calls and the sum
+ * counts each prompt again, so a 31k conversation reads as 200k. Its wrapper
+ * writes `swarmeye_context` instead, straight out of what the CLI itself
+ * recorded, and that figure wins where it exists. 0 for every other harness. */
+function swarmeyeContext(u) {
+  const n = Number(u && u.swarmeye_context);
+  return n > 0 ? Math.round(n) : 0;
 }
 
 /* The transcript bytes appended since `offset`, plus the file's current size.
@@ -512,6 +565,7 @@ class HookMonitor {
         cost: 0,
         context: 0,
         turns: 0,
+        tps: 0, tpsWall: false, // newest turn's generation speed (see swarmeyeTps)
         series: [],
         seen: new Set(), // message ids already billed (see refreshFromTranscript)
         seenOrder: [],
@@ -551,6 +605,8 @@ class HookMonitor {
       cost: st.cost,
       context: st.context,
       turns: st.turns,
+      tps: st.tps,
+      tpsWall: st.tpsWall,
       partial: st.partial,
       model: this.models.get(sessionId) || null,
       series: st.series.slice(),
@@ -614,6 +670,8 @@ class HookMonitor {
         cost: s.cost || 0,
         context: s.context || 0,
         turns: s.turns || 0,
+        tps: s.tps || 0,
+        tpsWall: !!s.tpsWall,
         series: Array.isArray(s.series) ? s.series : [],
         seen: new Set(),
         seenOrder: [],
@@ -735,9 +793,13 @@ class HookMonitor {
         turnTokens += input + output + cacheRead + cacheWrite;
 
         if (msg.model) model = msg.model;
+        // the speed of the newest turn that reported one, not an average: what
+        // the panel shows is how fast the agent is generating now
+        const rate = swarmeyeTps(u);
+        if (rate) { st.tps = rate.tps; st.tpsWall = rate.wall; }
         // the newest main-chain prompt IS the live context size; sub-agent
         // (sidechain) turns run in their own window and must not stomp it
-        if (entry.isSidechain !== true) st.context = input + cacheRead + cacheWrite;
+        if (entry.isSidechain !== true) st.context = swarmeyeContext(u) || (input + cacheRead + cacheWrite);
       }
 
       if (turnTokens > 0) {

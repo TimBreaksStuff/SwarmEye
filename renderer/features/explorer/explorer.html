@@ -1,0 +1,37 @@
+<!-- renderer/features/explorer/explorer.html — the file explorer dock. -->
+
+<template data-mount="explorer">
+<aside id="explorer" hidden>
+  <div id="explorer-resizer" data-tip="Drag to resize the file explorer"></div>
+  <div id="explorer-body">
+    <div id="explorer-bar">
+      <span id="explorer-title"></span>
+      <button id="explorer-new-file" data-tip="New file in the selected folder" aria-label="New file"></button>
+      <button id="explorer-new-dir" data-tip="New folder in the selected folder" aria-label="New folder"></button>
+      <button id="explorer-refresh" data-tip="Reload the tree" aria-label="Reload"></button>
+      <button id="explorer-close" data-tip="Close the file explorer" aria-label="Close"></button>
+    </div>
+    <form id="explorer-new" hidden>
+      <span id="explorer-new-label"></span>
+      <input id="explorer-new-name" spellcheck="false" autocomplete="off" />
+    </form>
+    <div id="explorer-tree" role="tree"></div>
+    <div id="explorer-msg" class="explorer-msg" hidden></div>
+    <section id="explorer-editor" hidden>
+      <div id="explorer-file-bar">
+        <span id="explorer-file-name"></span>
+        <button id="explorer-save" data-tip="Save (Cmd/Ctrl+S)">Save</button>
+        <button id="explorer-file-close" data-tip="Close the file" aria-label="Close the file"></button>
+      </div>
+      <!-- the one question the editor ever asks: unsaved changes, or a file
+           an agent changed on disk under it -->
+      <div id="explorer-ask" hidden>
+        <span id="explorer-ask-text"></span>
+        <span id="explorer-ask-btns"></span>
+      </div>
+      <textarea id="explorer-text" spellcheck="false" wrap="off" autocomplete="off"></textarea>
+      <div id="explorer-file-msg" class="explorer-msg" hidden></div>
+    </section>
+  </div>
+</aside>
+</template>
