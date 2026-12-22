@@ -6,10 +6,10 @@
  * direction — status() reports whether one is saved and how many models it
  * can see, and the input is cleared the moment it is accepted.
  *
- * The models it fetches reach every picker through OpenRouterUI.installOpenai,
+ * The models it fetches reach every picker through features/models/catalog.js,
  * which owns the app's model table; this file only decides when to call it. */
 
-import { OpenRouterUI } from '../openrouter/openrouter.js';
+import * as Catalog from '../models/catalog.js';
 import { Confirm } from '../../lib/confirm.js';
 
 (() => {
@@ -31,7 +31,7 @@ import { Confirm } from '../../lib/confirm.js';
     $('oai-key-clear').hidden = !st.configured;
     // the pickers follow without a restart: the catalog is in config now
     if (!st.error) {
-      window.swarm.getConfig().then((cfg) => OpenRouterUI.installOpenai(cfg.openaiModels || []));
+      window.swarm.getConfig().then((cfg) => Catalog.install('openai', cfg.openaiModels || []));
     }
   }
 

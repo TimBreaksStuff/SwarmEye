@@ -1,353 +1,398 @@
-<!-- renderer/features/settings/settings.html — the ⌨ Options popover and its
-     keyboard-shortcuts submenu. 260 lines of it, all of which used to sit in
-     index.html.
+<!-- renderer/features/settings/settings.html — the Settings view, a full view
+     that swaps into the grid's slot like Skills (features/views/): a section
+     nav on the left (settings-nav.js), one section of cards on the right.
+     All of it used to sit in index.html.
 
-     The provider rows live in here too, in Options → Model providers — the
-     OpenRouter, local-endpoint and OpenAI keys and the Codex, Grok, Kiro and Cursor CLIs.
-     They are part of the Options panel; openrouter.js, codex.js, grok.js, kiro.js and cursor.js
-     only wire the controls. -->
+     The provider rows live in here too, in Model providers — the OpenRouter,
+     local-endpoint and OpenAI keys and the Codex, Grok, Kiro and Cursor CLIs.
+     They are part of this view; openrouter.js, local.js, openai.js,
+     telegram.js, update.js and harness.js only wire the controls.
+
+     A row is .set-row: a .set-lbl (the label, plus any sub-line — an error,
+     an instruction, an install log) and an .opt-ctl (its controls). Filtering
+     hides rows, then the cards and sections left empty. -->
 
 <template data-mount="kbd-pop">
 <div id="kbd-pop" hidden>
-  <div class="kbd-head">
-    <div class="kbd-title">Options</div>
-    <button id="options-reset-btn" data-tip="Restore every option below to its default value (click twice)">↺ Reset</button>
+  <div class="set-head">
+    <div class="set-titles">
+      <h1 class="set-h1">Settings</h1>
+      <p class="set-desc">How SwarmEye looks, runs agents and connects to models.</p>
+    </div>
+    <div class="set-actions">
+      <label class="set-find">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input type="search" id="options-filter" placeholder="Find a setting…" spellcheck="false" aria-label="Find a setting">
+      </label>
+      <button id="options-reset-btn" class="set-btn" data-tip="Restore every setting to its default value (click twice)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg><span>Reset</span></button>
+      <button id="options-close-btn" class="set-btn" data-tip="Close settings (Esc)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg><span>Close</span></button>
+    </div>
   </div>
-  <details class="kbd-sect" open><summary>Appearance</summary>
-  <div class="kbd-row kbd-opt"><span>Small left menu</span>
-    <span class="opt-ctl">
-      <input type="checkbox" id="leftbar-small-toggle" data-tip="Collapses the left menu to icons only, hover to preview the expanded view (workspace names and usage gauges).">
-    </span>
-  </div>
-  <div class="kbd-row kbd-opt"><span>Anthropic usage in the left menu</span>
-    <span class="opt-ctl">
-      <input type="checkbox" id="anthropic-usage-toggle" data-tip="Shows the Anthropic Usage section at the top of the left menu — the Session and Weekly bars from Claude's usage API. Off hides the section in both menu sizes.">
-    </span>
-  </div>
-  <div class="kbd-row kbd-opt"><span>OpenRouter usage in the left menu</span>
-    <span class="opt-ctl">
-      <input type="checkbox" id="openrouter-usage-toggle" data-tip="Shows the OpenRouter Usage section below it — today's spend and the credits you have left. Needs a saved OpenRouter key; without one the section stays hidden whatever this says.">
-    </span>
-  </div>
-  <div class="kbd-row kbd-opt"><span>Grok usage in the left menu</span>
-    <span class="opt-ctl">
-      <input type="checkbox" id="grok-usage-toggle" data-tip="Shows the Grok Usage section under the OpenRouter one — what your grok sessions on this machine cost inside the current usage period, and the countdown to its reset. Needs a connected Grok catalog; without one the section stays hidden whatever this says.">
-    </span>
-  </div>
-  <div class="kbd-row kbd-opt"><span>Menu bar size</span>
-    <span class="opt-ctl">
-      <button id="ui-font-down" data-tip="Smaller menu bar">−</button>
-      <span id="ui-font-val">100%</span>
-      <button id="ui-font-up" data-tip="Larger menu bar">+</button>
-    </span>
-  </div>
-  <div class="kbd-row kbd-opt"><span>Task board, Skills &amp; Options text size</span>
-    <span class="opt-ctl">
-      <button id="board-font-down" data-tip="Smaller text">−</button>
-      <span id="board-font-val">100%</span>
-      <button id="board-font-up" data-tip="Larger text">+</button>
-    </span>
-  </div>
-  <div class="kbd-row kbd-opt"><span>Agent pane text size</span>
-    <span class="opt-ctl">
-      <button id="agent-font-down" data-tip="Smaller text">−</button>
-      <span id="agent-font-val">13px</span>
-      <button id="agent-font-up" data-tip="Larger text">+</button>
-    </span>
-  </div>
-  <div class="kbd-row kbd-opt"><span>Agent pane text weight</span>
-    <span class="opt-ctl">
-      <button id="agent-weight-down" data-tip="Thinner agent text">−</button>
-      <span id="agent-weight-val">Normal</span>
-      <button id="agent-weight-up" data-tip="Thicker agent text — the light themes draw dark on light, which reads thinner">+</button>
-    </span>
-  </div>
-  <div class="kbd-row kbd-opt" id="native-style-row" hidden><span>Native Apple style</span>
-    <span class="opt-ctl">
-      <button id="native-style-restart" class="opt-btn-word" hidden data-tip="Relaunch SwarmEye now to apply the window frame">Restart</button>
-      <input type="checkbox" id="native-style-toggle" data-tip="macOS look: the system font in the chrome and in agent panes, macOS greys, corner radii and controls, and a light/dark theme that follows System Settings. The window frame — traffic lights inside the top bar, a translucent sidebar — needs a restart.">
-    </span>
-  </div>
-  <div class="kbd-row kbd-opt"><span>Reduce transparency</span>
-    <span class="opt-ctl">
-      <input type="checkbox" id="reduce-transparency-toggle" data-tip="Flattens every translucent surface. Matters most under Native Apple style, whose window material and popover blur are re-computed on each frame the agent panes repaint — worth ticking on a big swarm or a slow GPU. The default chrome is already flat, so there it only guards against blur added later.">
-    </span>
-  </div>
-  <div class="kbd-row kbd-opt"><span>Theme background overlay</span>
-    <span class="opt-ctl">
-      <input type="checkbox" id="theme-overlay-toggle" data-tip="On: the theme colours everything, including the faint background grid, the app background, the left bar and the agent panes. Off: the grid is hidden and the whole chassis — background, left bar, agent panes — stays the default dark shade; only the theme's colours (borders, text, accents, terminal) follow the theme.">
-    </span>
-  </div>
-  <div class="kbd-row kbd-opt kbd-opt-theme"><span>Colour theme</span>
-    <span class="opt-ctl" id="theme-opts">
-      <button class="theme-dot" data-theme="dark" data-tip="Dark"></button>
-      <button class="theme-dot" data-theme="orange" data-tip="Orange"></button>
-      <button class="theme-dot" data-theme="light" data-tip="Light"></button>
-      <button class="theme-dot" data-theme="blue" data-tip="Light Blue"></button>
-      <button class="theme-dot" data-theme="neoblue" data-tip="Light Neoblue"></button>
-      <button class="theme-dot" data-theme="purple" data-tip="Light Purple"></button>
-      <button class="theme-dot" data-theme="teal" data-tip="Light Teal"></button>
-      <button class="theme-dot" data-theme="rose" data-tip="Light Rose"></button>
-      <button class="theme-dot" data-theme="violet" data-tip="Light Violet"></button>
-      <button class="theme-dot" data-theme="sky" data-tip="Light Sky"></button>
-      <button class="theme-dot" data-theme="indigo" data-tip="Light Indigo"></button>
-      <button class="theme-dot" data-theme="fuchsia" data-tip="Light Fuchsia"></button>
-      <button class="theme-dot" data-theme="emerald" data-tip="Light Emerald"></button>
-      <button class="theme-dot" data-theme="amber" data-tip="Light Amber"></button>
-      <button class="theme-dot" data-theme="slate" data-tip="Light Slate"></button>
-    </span>
-  </div>
-  </details>
 
-  <details class="kbd-sect"><summary>Agents &amp; panes</summary>
-  <div class="kbd-row kbd-opt"><span>Max simultaneous agents</span>
-    <span class="opt-ctl">
-      <button id="max-agents-down" data-tip="Allow fewer agents">−</button>
-      <span id="max-agents-val">10</span>
-      <button id="max-agents-up" data-tip="Allow more agents (up to 30)">+</button>
-    </span>
-  </div>
-  <div class="kbd-row kbd-opt"><span>Auto-start usage limit</span>
-    <span class="opt-ctl">
-      <button id="auto-limit-down" data-tip="Lower the auto-start usage ceiling">−</button>
-      <span id="auto-limit-val">85%</span>
-      <button id="auto-limit-up" data-tip="Raise the auto-start usage ceiling">+</button>
-    </span>
-  </div>
-  <div class="kbd-row kbd-opt"><span>Allow auto mode (bypass permissions)</span>
-    <span class="opt-ctl">
-      <input type="checkbox" id="skip-permissions-toggle" data-tip="Launches new and restarted agents with --allow-dangerously-skip-permissions so claude's Shift+Tab mode cycle includes auto mode without activating it. Existing running agents need a restart to pick this up.">
-    </span>
-  </div>
-  <div class="kbd-row kbd-opt"><span>Isolate agents in git worktrees</span>
-    <span class="opt-ctl">
-      <input type="checkbox" id="worktrees-toggle" data-tip="Every agent launched from now on gets its own git worktree and branch off the workspace's current branch, so a swarm can edit the same repo without fighting over files. Closing its pane commits whatever it left and merges that branch back; a merge that can't be made safely leaves the branch for you. Workspaces that aren't git repos are unaffected.">
-    </span>
-  </div>
-  <div class="kbd-row kbd-opt"><span>Show last command in pane header</span>
-    <span class="opt-ctl">
-      <input type="checkbox" id="show-initial-cmd-toggle" data-tip="Shows a second header row under every pane's title with the most recently submitted command — a task's launch prompt until you type a new line, which then takes over.">
-    </span>
-  </div>
-  <div class="kbd-row kbd-opt"><span>Show cost &amp; context panel</span>
-    <span class="opt-ctl">
-      <input type="checkbox" id="usage-panel-toggle" data-tip="Adds a panel to the bottom of every Claude pane: how full its context window is, what it has spent, cache hit rate, tokens per turn, how long the current turn has run, its share of the 5-hour limit and the last tools it used. Costs two rows of terminal height per pane.">
-    </span>
-  </div>
-  <div class="kbd-row kbd-opt"><span>Claude diff sidebar</span>
-    <span class="opt-ctl">
-      <input type="checkbox" id="claude-diff-toggle" data-tip="Claude Code opens its own live git-diff panel down the right side of the terminal, which costs a pane half its width. Off (the default) closes it with /diff once, as each agent starts. On leaves it to Claude Code. Either way a /diff you run yourself stands, and already-running agents are unaffected.">
-    </span>
-  </div>
-  <div class="kbd-row kbd-opt"><span>Auto-organize agent windows</span>
-    <span class="opt-ctl">
-      <input type="checkbox" id="auto-organize-toggle" data-tip="On: new agents are laid out automatically. Off: place agents yourself with each pane's → and ↓ buttons.">
-    </span>
-  </div>
-  <div class="kbd-row kbd-opt"><span>Space between agent panes</span>
-    <span class="opt-ctl">
-      <input type="checkbox" id="agent-padding-toggle" data-tip="On: panes have a small gap and draggable divider between them, with room around the edges. Off: panes sit flush against each other and the window edges with no gap.">
-    </span>
-  </div>
-  </details>
+  <div id="kbd-main">
+  <div class="set-body">
 
-  <details class="kbd-sect"><summary>Defaults for new tasks</summary>
-  <div class="kbd-row kbd-opt"><span>Default agent permissions</span>
-    <span class="opt-ctl">
-      <select id="default-startmode-sel" data-tip="Preset new tasks' starting Claude permission mode"></select>
-    </span>
-  </div>
-  <div class="kbd-row kbd-opt"><span>Default model</span>
-    <span class="opt-ctl">
-      <select id="default-model-sel" data-tip="Claude model for new agents and new tasks alike"></select>
-    </span>
-  </div>
-  <div class="kbd-row kbd-opt"><span>New agent shortcut</span>
-    <span class="opt-ctl">
-      <select id="newagent-provider-sel" data-tip="What Ctrl+N launches: ask each time whether the new agent runs on Claude or on one of the other providers, or always use one of them. Only asked once a key or endpoint is saved (Setup below) — without one, Ctrl+N launches Claude directly.">
-        <option value="ask">ask every time</option>
-        <option value="claude">Anthropic Subscription</option>
-        <option value="openrouter">other providers</option>
-      </select>
-    </span>
-  </div>
-  <div class="kbd-row kbd-opt"><span>Default task effort</span>
-    <span class="opt-ctl">
-      <select id="default-effort-sel"></select>
-    </span>
-  </div>
-  <div class="kbd-row kbd-opt"><span>Default focus mode</span>
-    <span class="opt-ctl">
-      <input type="checkbox" id="default-focus-toggle" data-tip="Preset new tasks with focus mode enabled">
-    </span>
-  </div>
-  <div class="kbd-row kbd-opt"><span>Task summary on completion</span>
-    <span class="opt-ctl">
-      <input type="checkbox" id="task-summary-toggle" data-tip="Puts the agent's closing message on the task card when a task finishes, read from its own transcript — so the Completed column says what came of a task without opening its transcript.">
-    </span>
-  </div>
-  </details>
+  <div class="set-side">
+    <nav class="set-nav" aria-label="Settings sections">
+      <button data-sec="appearance"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="8" cy="10" r="1.2"/><circle cx="12" cy="7.5" r="1.2"/><circle cx="16" cy="10" r="1.2"/><path d="M12 21a3 3 0 0 1 0-6h3"/></svg>Appearance</button>
+      <button data-sec="agents"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>Agents &amp; panes</button>
+      <button data-sec="defaults"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M12 8v8M8 12h8"/></svg>New agent defaults</button>
+      <button data-sec="notifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10.3 21a2 2 0 0 0 3.4 0"/></svg>Notifications</button>
+      <hr>
+      <button data-sec="setup"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>Setup &amp; integrations</button>
+      <button data-sec="providers"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg>Model providers</button>
+      <button data-sec="shortcuts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M7 15h10"/></svg>Keyboard shortcuts</button>
+    </nav>
 
-  <details class="kbd-sect"><summary>Notifications</summary>
-  <div class="kbd-row kbd-opt"><span>Desktop notifications</span>
-    <span class="opt-ctl">
-      <input type="checkbox" id="desktop-notif-toggle" data-tip="Raises a real OS notification — naming the agent and what it did — when an agent finishes a turn or needs you while the SwarmEye window isn't focused. Clicking it brings the window back.">
-    </span>
-  </div>
-  <div class="kbd-row kbd-opt"><span>Notification sound</span>
-    <span class="opt-ctl">
-      <select id="notif-sound-sel" data-tip="Played when an agent finishes its turn"></select>
-    </span>
-  </div>
-  <div class="kbd-row kbd-opt"><span>Spoken notifications</span>
-    <span class="opt-ctl">
-      <input type="checkbox" id="voice-notif-toggle" data-tip="Says out loud which agent just finished — and the first sentence of its closing message, once that has landed — for turns that end while you aren't watching that pane. Needs the voice engine below.">
-    </span>
-  </div>
-  </details>
-
-  <details class="kbd-sect"><summary>Setup</summary>
-  <div class="kbd-row kbd-opt"><span>SwarmEye version</span>
-    <span class="opt-ctl">
+    <!-- the version, its check and its update — update.js owns all three -->
+    <div class="set-ver">
+      <div class="set-ver-name">SwarmEye</div>
       <span id="update-status" class="stt-status"></span>
-      <button id="update-check-btn" class="opt-btn-word" data-tip="Ask GitHub now whether a newer SwarmEye has been released, instead of waiting for the six-hourly check">Check</button>
-      <button id="update-action-btn" class="opt-btn-word" hidden></button>
-    </span>
+      <button id="update-check-btn" class="set-btn" data-tip="Ask GitHub now whether a newer SwarmEye has been released, instead of waiting for the six-hourly check">Check for updates</button>
+      <button id="update-action-btn" class="set-btn primary" hidden></button>
+    </div>
   </div>
-  <div class="kbd-row kbd-opt"><span>Dictation engine</span>
-    <span class="opt-ctl">
-      <span id="stt-status" class="stt-status">checking…</span>
-      <button id="stt-install-btn" class="opt-btn-word" data-tip="Downloads a local Whisper model (~465 MB, into WSL on Windows) — runs fully offline, nothing is uploaded">Install</button>
-    </span>
-  </div>
-  <pre id="stt-log" hidden></pre>
-  <div class="kbd-row kbd-opt"><span>Voice engine</span>
-    <span class="opt-ctl">
-      <span id="tts-status" class="stt-status">checking…</span>
-      <button id="tts-install-btn" class="opt-btn-word" data-tip="Downloads the Piper speech engine and one voice (~110 MB, into WSL on Windows) — runs fully offline, nothing is uploaded">Install</button>
-    </span>
-  </div>
-  <pre id="tts-log" hidden></pre>
-  <div class="kbd-row kbd-opt"><span>Telegram bridge</span>
-    <span class="opt-ctl">
-      <span id="tg-status" class="stt-status"></span>
-      <input type="password" id="tg-token-input" placeholder="bot token from @BotFather" data-tip="Every agent event — a decision it is waiting on, a finished turn, an agent that exited — goes to one Telegram chat, and replying to a message types your answer into that agent. Create a bot with @BotFather, paste its token, then send the bot /start from the chat you want to use. Stored locally and never shown again.">
-      <button id="tg-save" class="opt-btn-word" data-tip="Save the token and check it with Telegram">Save</button>
-      <button id="tg-test" class="opt-btn-word" data-tip="Send a test message to the connected chat" hidden>Test</button>
-      <button id="tg-clear" data-tip="Forget the token and the connected chat (click twice)" hidden>✕</button>
-    </span>
-  </div>
-  <div class="kbd-row kbd-opt" id="tg-on-row" hidden><span>Send agent events to Telegram</span>
-    <span class="opt-ctl">
-      <input type="checkbox" id="tg-on" data-tip="Forward agent events to the connected Telegram chat. Off keeps the bot and the chat but sends nothing — and answers nothing, since a reply only reaches an agent by replying to a message this sent.">
-    </span>
-  </div>
-  <div id="tg-error" class="opt-err" hidden></div>
-  <div class="kbd-row kbd-opt"><span>Standard CLAUDE.md</span>
-    <span class="opt-ctl">
-      <span id="claude-template-path" class="stt-status">none</span>
-      <button id="claude-template-pick" class="opt-btn-word" data-tip="Pick one markdown file to serve as the standard CLAUDE.md. Every folder you add as a workspace from then on gets a copy of it, unless it already has a CLAUDE.md of its own — which is never overwritten. Claude Code reads the file by itself; OpenRouter agents are given it too.">Choose</button>
-      <button id="claude-template-clear" data-tip="Stop copying a standard CLAUDE.md into new workspaces" hidden>✕</button>
-    </span>
-  </div>
-  </details>
 
-  <details class="kbd-sect"><summary>Model providers</summary>
-  <div class="kbd-row kbd-opt"><span>OpenRouter API key</span>
-    <span class="opt-ctl">
-      <span id="or-status" class="stt-status"></span>
-      <input type="password" id="or-key-input" placeholder="sk-or-v1-…" data-tip="Lets agents run any OpenRouter model (Kimi, Qwen, GLM, GPT, …) — pick them in the model selects once the key is saved. Stored locally; those agents' conversations go only to OpenRouter.">
-      <button id="or-key-save" class="opt-btn-word" data-tip="Save the key and fetch the model catalog">Save</button>
-      <button id="or-key-refresh" data-tip="Re-fetch the model catalog" hidden>↻</button>
-      <button id="or-key-clear" data-tip="Forget the key and the cached catalog (click twice)" hidden>✕</button>
-    </span>
-  </div>
-  <div id="or-error" class="opt-err" hidden></div>
-  <div class="kbd-row kbd-opt" id="local-row"><span>Local model endpoint</span>
-    <span class="opt-ctl">
-      <span id="local-status" class="stt-status"></span>
-      <input type="text" id="local-url-input" placeholder="http://homelab:8000/v1" data-tip="An OpenAI-compatible server of your own — vLLM, Ollama, llama.cpp. Its models appear in every model select under Local and run in our own minimal agent, billed to nobody. Nothing leaves your network.">
-      <input type="password" id="local-key-input" placeholder="key (optional)" data-tip="Only if your server asks for one. Stored locally and never shown again.">
-      <input type="text" id="local-ctx-input" placeholder="context" data-tip="Context window in tokens, for a server that does not report one. Leave empty and the meter counts tokens without a limit.">
-      <button id="local-save" class="opt-btn-word" data-tip="Save the endpoint and fetch its model list">Save</button>
-      <button id="local-refresh" data-tip="Re-fetch the model list" hidden>↻</button>
-      <button id="local-clear" data-tip="Forget the endpoint and its models (click twice)" hidden>✕</button>
-    </span>
-  </div>
-  <div id="local-error" class="opt-err" hidden></div>
-  <div class="kbd-row kbd-opt"><span>OpenAI API key</span>
-    <span class="opt-ctl">
-      <span id="oai-status" class="stt-status"></span>
-      <input type="password" id="oai-key-input" placeholder="sk-proj-…" data-tip="Runs GPT models in our own minimal agent, billed per token to your own OpenAI account — pick them in the model selects under OpenAI once the key is saved. Stored locally; those agents' conversations go only to OpenAI.">
-      <button id="oai-key-save" class="opt-btn-word" data-tip="Save the key and fetch the model list">Save</button>
-      <button id="oai-key-refresh" data-tip="Re-fetch the model list" hidden>↻</button>
-      <button id="oai-key-clear" data-tip="Forget the key and the cached models (click twice)" hidden>✕</button>
-    </span>
-  </div>
-  <div id="oai-error" class="opt-err" hidden></div>
-  <div class="kbd-row kbd-opt"><span>OpenAI Codex CLI</span>
-    <span class="opt-ctl">
-      <span id="codex-status" class="stt-status"></span>
-      <button id="codex-connect" class="opt-btn-word" data-tip="Ask the codex CLI which models your ChatGPT sign-in can run. Those agents run in Codex itself, billed to your subscription rather than per token." hidden>Connect</button>
-      <button id="codex-refresh" data-tip="Re-ask codex for its model list" hidden>↻</button>
-      <button id="codex-clear" data-tip="Forget the cached model list (click twice) — your codex login is not touched" hidden>✕</button>
-    </span>
-  </div>
-  <div id="codex-error" class="opt-err" hidden></div>
-  <div class="kbd-row kbd-opt"><span>xAI Grok CLI</span>
-    <span class="opt-ctl">
-      <span id="grok-status" class="stt-status"></span>
-      <button id="grok-connect" class="opt-btn-word" data-tip="Ask the grok CLI which models your X sign-in can run. Those agents run in Grok itself, billed to your SuperGrok / X Premium+ subscription rather than per token." hidden>Connect</button>
-      <button id="grok-refresh" data-tip="Re-ask grok for its model list" hidden>↻</button>
-      <button id="grok-clear" data-tip="Forget the cached model list (click twice) — your grok login is not touched" hidden>✕</button>
-    </span>
-  </div>
-  <div id="grok-error" class="opt-err" hidden></div>
-  <div class="kbd-row kbd-opt"><span>AWS Kiro CLI</span>
-    <span class="opt-ctl">
-      <span id="kiro-status" class="stt-status"></span>
-      <button id="kiro-connect" class="opt-btn-word" data-tip="Ask kiro-cli which models your Kiro sign-in can run. Those agents run in Kiro itself, billed in Kiro credits rather than per token." hidden>Connect</button>
-      <button id="kiro-refresh" data-tip="Re-ask kiro-cli for its model list" hidden>↻</button>
-      <button id="kiro-clear" data-tip="Forget the cached model list (click twice) — your kiro-cli login is not touched" hidden>✕</button>
-    </span>
-  </div>
-  <div id="kiro-error" class="opt-err" hidden></div>
-  <div class="kbd-row kbd-opt"><span>Cursor CLI</span>
-    <span class="opt-ctl">
-      <span id="cursor-status" class="stt-status"></span>
-      <button id="cursor-connect" class="opt-btn-word" data-tip="Ask cursor-agent which models your Cursor sign-in can run. Those agents run in Cursor's CLI itself, on your Cursor plan rather than per token." hidden>Connect</button>
-      <button id="cursor-refresh" data-tip="Re-ask cursor-agent for its model list" hidden>↻</button>
-      <button id="cursor-clear" data-tip="Forget the cached model list (click twice) — your cursor-agent login is not touched" hidden>✕</button>
-    </span>
-  </div>
-  <div id="cursor-error" class="opt-err" hidden></div>
-  </details>
+  <div class="set-content">
 
-  <button type="button" id="kbd-shortcuts-btn" class="kbd-row kbd-opt kbd-submenu-btn kbd-title-mid">
-    <span>Keyboard shortcuts</span><span class="kbd-submenu-arrow">›</span>
-  </button>
-</div>
-</template>
+  <section class="set-sect" data-sec="appearance">
+    <h2>Appearance</h2>
+    <p class="set-sect-desc">Theme, sidebar meters and text sizing.</p>
+    <div class="set-card">
+      <div class="set-ch">Colour theme</div>
+      <div class="set-row set-row-theme"><span class="set-lbl" hidden>Colour theme</span>
+        <span class="opt-ctl" id="theme-opts">
+          <button class="theme-dot" data-theme="dark" aria-label="Dark"><span class="theme-tile"></span>Dark</button>
+          <button class="theme-dot" data-theme="orange" aria-label="Orange"><span class="theme-tile"></span>Orange</button>
+          <button class="theme-dot" data-theme="light" aria-label="Light"><span class="theme-tile"></span>Light</button>
+          <button class="theme-dot" data-theme="blue" aria-label="Light Blue"><span class="theme-tile"></span>Light Blue</button>
+          <button class="theme-dot" data-theme="purple" aria-label="Light Purple"><span class="theme-tile"></span>Light Purple</button>
+          <button class="theme-dot" data-theme="teal" aria-label="Light Teal"><span class="theme-tile"></span>Light Teal</button>
+        </span>
+      </div>
+      <div class="set-row" id="theme-overlay-row"><label class="set-lbl" for="theme-overlay-toggle">Theme background overlay</label>
+        <span class="opt-ctl">
+          <input type="checkbox" role="switch" id="theme-overlay-toggle" data-tip="On: the theme colours everything, including the faint background grid, the app background, the left bar and the agent panes. Off: the grid is hidden and the whole chassis — background, left bar, agent panes — stays the default dark shade; only the theme's colours (borders, text, accents, terminal) follow the theme.">
+        </span>
+      </div>
+      <div class="set-row" id="native-style-row" hidden><label class="set-lbl" for="native-style-toggle">Native Apple style</label>
+        <span class="opt-ctl">
+          <button id="native-style-restart" class="set-btn" hidden data-tip="Relaunch SwarmEye now to apply the window frame">Restart</button>
+          <input type="checkbox" role="switch" id="native-style-toggle" data-tip="macOS look: the system font in the chrome and in agent panes, macOS greys, corner radii and controls, and a light/dark theme that follows System Settings. The window frame — traffic lights over the icon rail, a translucent sidebar — needs a restart.">
+        </span>
+      </div>
+      <div class="set-row" id="reduce-transparency-row" hidden><label class="set-lbl" for="reduce-transparency-toggle">Reduce transparency</label>
+        <span class="opt-ctl">
+          <input type="checkbox" role="switch" id="reduce-transparency-toggle" data-tip="Flattens every translucent surface. Matters most under Native Apple style, whose window material and popover blur are re-computed on each frame the agent panes repaint — worth ticking on a big swarm or a slow GPU.">
+        </span>
+      </div>
+    </div>
 
-<template data-mount="kbd-shortcuts-pop">
-<div id="kbd-shortcuts-pop" hidden>
-  <div class="kbd-head">
-    <div class="kbd-title">Keyboard shortcuts</div>
+    <div class="set-card">
+      <div class="set-ch">Usage meters in left menu</div>
+      <div class="set-row"><label class="set-lbl" for="anthropic-usage-toggle">Anthropic</label>
+        <span class="opt-ctl">
+          <input type="checkbox" role="switch" id="anthropic-usage-toggle" data-tip="Shows the Anthropic Usage section at the top of the left menu — the Session and Weekly bars from Claude's usage API. Off hides the section in both menu sizes.">
+        </span>
+      </div>
+      <div class="set-row"><label class="set-lbl" for="openrouter-usage-toggle">OpenRouter</label>
+        <span class="opt-ctl">
+          <input type="checkbox" role="switch" id="openrouter-usage-toggle" data-tip="Shows the OpenRouter Usage section below it — today's spend and the credits you have left. Needs a saved OpenRouter key; without one the section stays hidden whatever this says.">
+        </span>
+      </div>
+      <div class="set-row"><label class="set-lbl" for="grok-usage-toggle">Grok</label>
+        <span class="opt-ctl">
+          <input type="checkbox" role="switch" id="grok-usage-toggle" data-tip="Shows the Grok Usage section under the OpenRouter one — what your grok sessions on this machine cost inside the current usage period, and the countdown to its reset. Needs a connected Grok catalog; without one the section stays hidden whatever this says.">
+        </span>
+      </div>
+    </div>
+
+    <div class="set-card">
+      <div class="set-ch">Text &amp; sizing</div>
+      <div class="set-row"><span class="set-lbl">Icon rail size</span>
+        <span class="opt-ctl set-step">
+          <button id="ui-font-down" aria-label="Smaller icon rail" data-tip="Smaller icons in the dark rail">−</button>
+          <span id="ui-font-val">100%</span>
+          <button id="ui-font-up" aria-label="Larger icon rail" data-tip="Larger icons in the dark rail">+</button>
+        </span>
+      </div>
+      <div class="set-row"><span class="set-lbl">Left menu text size</span>
+        <span class="opt-ctl set-step">
+          <button id="leftbar-font-down" aria-label="Smaller left menu text" data-tip="Smaller text in the left menu — its width stays">−</button>
+          <span id="leftbar-font-val">100%</span>
+          <button id="leftbar-font-up" aria-label="Larger left menu text" data-tip="Larger text in the left menu — its width stays">+</button>
+        </span>
+      </div>
+      <div class="set-row"><span class="set-lbl">Skills &amp; Settings text size</span>
+        <span class="opt-ctl set-step">
+          <button id="view-font-down" aria-label="Smaller Skills and Settings text" data-tip="Smaller text">−</button>
+          <span id="view-font-val">100%</span>
+          <button id="view-font-up" aria-label="Larger Skills and Settings text" data-tip="Larger text">+</button>
+        </span>
+      </div>
+      <div class="set-row"><span class="set-lbl">Agent pane text size</span>
+        <span class="opt-ctl set-step">
+          <button id="agent-font-down" aria-label="Smaller agent pane text" data-tip="Smaller text in every agent pane — 100% is 13px">−</button>
+          <span id="agent-font-val">100%</span>
+          <button id="agent-font-up" aria-label="Larger agent pane text" data-tip="Larger text in every agent pane — 100% is 13px">+</button>
+        </span>
+      </div>
+      <div class="set-row"><span class="set-lbl">Agent header &amp; footer text size</span>
+        <span class="opt-ctl set-step">
+          <button id="pane-chrome-font-down" aria-label="Smaller agent header and footer text" data-tip="Smaller text in each agent's header and footer — buttons and bars keep their size">−</button>
+          <span id="pane-chrome-font-val">100%</span>
+          <button id="pane-chrome-font-up" aria-label="Larger agent header and footer text" data-tip="Larger text in each agent's header and footer — buttons and bars keep their size">+</button>
+        </span>
+      </div>
+      <div class="set-row"><label class="set-lbl" for="agent-weight-sel">Agent pane text weight</label>
+        <span class="opt-ctl">
+          <select id="agent-weight-sel" data-tip="How heavy agent text draws — the light themes draw dark on light, which reads thinner">
+            <option value="300">Light</option>
+            <option value="400">Normal</option>
+            <option value="500">Medium</option>
+            <option value="600">Semibold</option>
+          </select>
+        </span>
+      </div>
+    </div>
+  </section>
+
+  <section class="set-sect" data-sec="agents">
+    <h2>Agents &amp; panes</h2>
+    <p class="set-sect-desc">Concurrency, isolation and what each pane shows.</p>
+    <div class="set-card">
+      <div class="set-ch">Running agents</div>
+      <div class="set-row"><span class="set-lbl">Max simultaneous agents</span>
+        <span class="opt-ctl set-step">
+          <button id="max-agents-down" aria-label="Allow fewer agents" data-tip="Allow fewer agents">−</button>
+          <span id="max-agents-val">10</span>
+          <button id="max-agents-up" aria-label="Allow more agents" data-tip="Allow more agents (up to 30)">+</button>
+        </span>
+      </div>
+      <div class="set-row"><label class="set-lbl" for="skip-permissions-toggle">Allow auto mode <span class="set-pill warn">bypasses permissions</span></label>
+        <span class="opt-ctl">
+          <input type="checkbox" role="switch" id="skip-permissions-toggle" data-tip="Launches new and restarted agents with --allow-dangerously-skip-permissions so claude's Shift+Tab mode cycle includes auto mode without activating it. Existing running agents need a restart to pick this up.">
+        </span>
+      </div>
+      <div class="set-row"><label class="set-lbl" for="worktrees-toggle">Isolate agents in git worktrees</label>
+        <span class="opt-ctl">
+          <input type="checkbox" role="switch" id="worktrees-toggle" data-tip="Every agent launched from now on gets its own git worktree and branch off the workspace's current branch, so a swarm can edit the same repo without fighting over files. Closing its pane commits whatever it left and merges that branch back; a merge that can't be made safely leaves the branch for you. Workspaces that aren't git repos are unaffected.">
+        </span>
+      </div>
+    </div>
+
+    <div class="set-card">
+      <div class="set-ch">Layout</div>
+      <div class="set-row"><label class="set-lbl" for="auto-organize-toggle">Auto-organize agent windows</label>
+        <span class="opt-ctl">
+          <input type="checkbox" role="switch" id="auto-organize-toggle" data-tip="On: new agents are laid out automatically. Off: place agents yourself with each pane's → and ↓ buttons.">
+        </span>
+      </div>
+      <div class="set-row"><label class="set-lbl" for="agent-padding-toggle">Space between agent panes</label>
+        <span class="opt-ctl">
+          <input type="checkbox" role="switch" id="agent-padding-toggle" data-tip="On: panes have a small gap and draggable divider between them, with room around the edges. Off: panes sit flush against each other and the window edges with no gap.">
+        </span>
+      </div>
+    </div>
+
+    <div class="set-card">
+      <div class="set-ch">Pane content</div>
+      <div class="set-row"><label class="set-lbl" for="show-initial-cmd-toggle">Show last command in pane header</label>
+        <span class="opt-ctl">
+          <input type="checkbox" role="switch" id="show-initial-cmd-toggle" data-tip="Shows a second header row under every pane's title with the most recently submitted command — the prompt an orchestrator or Telegram agent started on, until you type a new line, which then takes over.">
+        </span>
+      </div>
+      <div class="set-row"><label class="set-lbl" for="usage-panel-toggle">Show cost &amp; context panel</label>
+        <span class="opt-ctl">
+          <input type="checkbox" role="switch" id="usage-panel-toggle" data-tip="Adds a panel to the bottom of every Claude pane: how full its context window is, what it has spent, cache hit rate, tokens per turn, how long the current turn has run, its share of the 5-hour limit and the last tools it used. Costs two rows of terminal height per pane.">
+        </span>
+      </div>
+      <div class="set-row"><label class="set-lbl" for="claude-diff-toggle">Claude diff sidebar</label>
+        <span class="opt-ctl">
+          <input type="checkbox" role="switch" id="claude-diff-toggle" data-tip="Claude Code opens its own live git-diff panel down the right side of the terminal, which costs a pane half its width. Off (the default) closes it with /diff once, as each agent starts. On leaves it to Claude Code. Either way a /diff you run yourself stands, and already-running agents are unaffected.">
+        </span>
+      </div>
+    </div>
+  </section>
+
+  <section class="set-sect" data-sec="defaults">
+    <h2>New agent defaults</h2>
+    <p class="set-sect-desc">What the launch card starts on.</p>
+    <div class="set-card">
+      <div class="set-row"><label class="set-lbl" for="default-startmode-sel">Default agent permissions</label>
+        <span class="opt-ctl">
+          <select id="default-startmode-sel" data-tip="Starting Claude permission mode for new agents"></select>
+        </span>
+      </div>
+      <div class="set-row"><label class="set-lbl" for="default-model-sel">Default model</label>
+        <span class="opt-ctl">
+          <select id="default-model-sel" data-tip="Claude model for new agents"></select>
+        </span>
+      </div>
+      <div class="set-row"><label class="set-lbl" for="newagent-provider-sel">New agent shortcut</label>
+        <span class="opt-ctl">
+          <select id="newagent-provider-sel" data-tip="What Ctrl+N launches: ask each time whether the new agent runs on Claude or on one of the other providers, or always use one of them. Only asked once a key or endpoint is saved (Model providers) — without one, Ctrl+N launches Claude directly.">
+            <option value="ask">ask every time</option>
+            <option value="claude">Claude</option>
+            <option value="openrouter">other provider</option>
+          </select>
+        </span>
+      </div>
+      <div class="set-row"><label class="set-lbl" for="default-effort-sel">Default effort</label>
+        <span class="opt-ctl">
+          <select id="default-effort-sel"></select>
+        </span>
+      </div>
+      <div class="set-row"><label class="set-lbl" for="default-focus-toggle">Default focus mode</label>
+        <span class="opt-ctl">
+          <input type="checkbox" role="switch" id="default-focus-toggle" data-tip="Preset the launch card with focus mode enabled">
+        </span>
+      </div>
+    </div>
+  </section>
+
+  <section class="set-sect" data-sec="notifications">
+    <h2>Notifications</h2>
+    <p class="set-sect-desc">How a finished or waiting agent reaches you.</p>
+    <div class="set-card">
+      <div class="set-row"><label class="set-lbl" for="desktop-notif-toggle">Desktop notifications</label>
+        <span class="opt-ctl">
+          <input type="checkbox" role="switch" id="desktop-notif-toggle" data-tip="Raises a real OS notification — naming the agent and what it did — when an agent finishes a turn or needs you while the SwarmEye window isn't focused. Clicking it brings the window back.">
+        </span>
+      </div>
+      <div class="set-row"><label class="set-lbl" for="notif-sound-sel">Notification sound</label>
+        <span class="opt-ctl">
+          <button id="notif-sound-play" class="set-icon" aria-label="Play notification sound" data-tip="Play the selected sound"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg></button>
+          <select id="notif-sound-sel" data-tip="Played when an agent finishes its turn"></select>
+        </span>
+      </div>
+      <div class="set-row"><label class="set-lbl" for="voice-notif-toggle">Spoken notifications</label>
+        <span class="opt-ctl">
+          <input type="checkbox" role="switch" id="voice-notif-toggle" data-tip="Says out loud which agent just finished — and the first sentence of its closing message, once that has landed — for turns that end while you aren't watching that pane. Needs the voice engine below.">
+        </span>
+      </div>
+      <div class="set-row"><span class="set-lbl">Voice engine</span>
+        <span class="opt-ctl">
+          <span id="tts-status" class="stt-status">checking…</span>
+          <button id="tts-install-btn" class="set-btn" data-tip="Downloads the Piper speech engine and one voice (~110 MB, into WSL on Windows) — runs fully offline, nothing is uploaded">Install</button>
+        </span>
+        <pre id="tts-log" hidden></pre>
+      </div>
+    </div>
+  </section>
+
+  <section class="set-sect" data-sec="setup">
+    <h2>Setup &amp; integrations</h2>
+    <p class="set-sect-desc">Dictation, the Telegram bridge and the standard CLAUDE.md.</p>
+    <div class="set-card">
+      <div class="set-row"><span class="set-lbl">Dictation engine</span>
+        <span class="opt-ctl">
+          <span id="stt-status" class="stt-status">checking…</span>
+          <button id="stt-install-btn" class="set-btn" data-tip="Downloads a local Whisper model (~465 MB, into WSL on Windows) — runs fully offline, nothing is uploaded">Install</button>
+        </span>
+        <pre id="stt-log" hidden></pre>
+      </div>
+    </div>
+
+    <div class="set-card">
+      <div class="set-ch">Telegram</div>
+      <div class="set-row"><span class="set-lbl">Telegram bridge<span id="tg-error" class="opt-err" hidden></span></span>
+        <span class="opt-ctl">
+          <span id="tg-status" class="stt-status"></span>
+          <input type="password" id="tg-token-input" placeholder="bot token from @BotFather" aria-label="Telegram bot token" data-tip="Every agent event — a decision it is waiting on, a finished turn, an agent that exited — goes to one Telegram chat, and replying to a message types your answer into that agent. Create a bot with @BotFather, paste its token, then send the bot /start from the chat you want to use. Stored locally and never shown again.">
+          <button id="tg-save" class="set-btn" data-tip="Save the token and check it with Telegram">Save</button>
+          <button id="tg-test" class="set-btn" data-tip="Send a test message to the connected chat" hidden>Test</button>
+          <button id="tg-clear" class="set-icon" aria-label="Disconnect Telegram" data-tip="Forget the token and the connected chat (click twice)" hidden>✕</button>
+        </span>
+      </div>
+      <div class="set-row" id="tg-on-row" hidden><label class="set-lbl" for="tg-on">Send agent events to Telegram</label>
+        <span class="opt-ctl">
+          <input type="checkbox" role="switch" id="tg-on" data-tip="Forward agent events to the connected Telegram chat. Off keeps the bot and the chat but sends nothing — and answers nothing, since a reply only reaches an agent by replying to a message this sent.">
+        </span>
+      </div>
+    </div>
+
+    <div class="set-card">
+      <div class="set-row"><span class="set-lbl">Standard CLAUDE.md</span>
+        <span class="opt-ctl">
+          <span id="claude-template-path" class="stt-status">none</span>
+          <button id="claude-template-pick" class="set-btn" data-tip="Pick one markdown file to serve as the standard CLAUDE.md. Every folder you add as a workspace from then on gets a copy of it, unless it already has a CLAUDE.md of its own — which is never overwritten. Claude Code reads the file by itself; OpenRouter agents are given it too.">Choose file</button>
+          <button id="claude-template-clear" class="set-icon" aria-label="Clear standard CLAUDE.md" data-tip="Stop copying a standard CLAUDE.md into new workspaces" hidden>✕</button>
+        </span>
+      </div>
+    </div>
+  </section>
+
+  <section class="set-sect" data-sec="providers">
+    <h2>Model providers</h2>
+    <p class="set-sect-desc">API keys, local endpoints and signed-in CLIs.</p>
+    <div class="set-card">
+      <div class="set-ch">API keys &amp; endpoints</div>
+      <div class="set-row"><span class="set-lbl">OpenRouter API key<span id="or-error" class="opt-err" hidden></span></span>
+        <span class="opt-ctl">
+          <span id="or-status" class="stt-status"></span>
+          <input type="password" id="or-key-input" placeholder="sk-or-v1-…" aria-label="OpenRouter API key" data-tip="Lets agents run any OpenRouter model (Kimi, Qwen, GLM, GPT, …) — pick them in the model selects once the key is saved. Stored locally; those agents' conversations go only to OpenRouter.">
+          <button id="or-key-save" class="set-btn" data-tip="Save the key and fetch the model catalog">Save</button>
+          <button id="or-key-refresh" class="set-icon" aria-label="Re-fetch OpenRouter models" data-tip="Re-fetch the model catalog" hidden>↻</button>
+          <button id="or-key-clear" class="set-icon" aria-label="Forget OpenRouter key" data-tip="Forget the key and the cached catalog (click twice)" hidden>✕</button>
+        </span>
+      </div>
+      <div class="set-row"><span class="set-lbl">OpenAI API key<span id="oai-error" class="opt-err" hidden></span></span>
+        <span class="opt-ctl">
+          <span id="oai-status" class="stt-status"></span>
+          <input type="password" id="oai-key-input" placeholder="sk-proj-…" aria-label="OpenAI API key" data-tip="Runs GPT models in our own minimal agent, billed per token to your own OpenAI account — pick them in the model selects under OpenAI once the key is saved. Stored locally; those agents' conversations go only to OpenAI.">
+          <button id="oai-key-save" class="set-btn" data-tip="Save the key and fetch the model list">Save</button>
+          <button id="oai-key-refresh" class="set-icon" aria-label="Re-fetch OpenAI models" data-tip="Re-fetch the model list" hidden>↻</button>
+          <button id="oai-key-clear" class="set-icon" aria-label="Forget OpenAI key" data-tip="Forget the key and the cached models (click twice)" hidden>✕</button>
+        </span>
+      </div>
+      <div class="set-row set-row-wide" id="local-row"><span class="set-lbl">Local model endpoint<span id="local-error" class="opt-err" hidden></span></span>
+        <span class="opt-ctl">
+          <span id="local-status" class="stt-status"></span>
+          <input type="text" id="local-url-input" placeholder="http://homelab:8000/v1" aria-label="Local endpoint URL" data-tip="An OpenAI-compatible server of your own — vLLM, Ollama, llama.cpp. Its models appear in every model select under Local and run in our own minimal agent, billed to nobody. Nothing leaves your network.">
+          <input type="password" id="local-key-input" placeholder="key (optional)" aria-label="Local endpoint key" data-tip="Only if your server asks for one. Stored locally and never shown again.">
+          <input type="text" id="local-ctx-input" placeholder="context" aria-label="Context window in tokens" data-tip="Context window in tokens, for a server that does not report one. Leave empty and the meter counts tokens without a limit.">
+          <button id="local-save" class="set-btn" data-tip="Save the endpoint and fetch its model list">Save</button>
+          <button id="local-refresh" class="set-icon" aria-label="Re-fetch local models" data-tip="Re-fetch the model list" hidden>↻</button>
+          <button id="local-clear" class="set-icon" aria-label="Forget local endpoint" data-tip="Forget the endpoint and its models (click twice)" hidden>✕</button>
+        </span>
+      </div>
+    </div>
+
+    <div class="set-card">
+      <div class="set-ch">Command-line agents</div>
+      <div data-fragment="cli-harness-rows"></div>
+    </div>
+  </section>
+
+  <section class="set-sect set-keys" data-sec="shortcuts">
+    <h2>Keyboard shortcuts</h2>
+    <p class="set-sect-desc">Read-only.</p>
+    <div class="set-card">
+      <div class="set-ch">Agents</div>
+      <div class="set-row"><span class="set-lbl">New agent</span><kbd>Ctrl+N</kbd></div>
+      <div class="set-row"><span class="set-lbl">New agent copying the active one</span><kbd>Ctrl+M</kbd></div>
+      <div class="set-row"><span class="set-lbl">Go to whoever has waited longest (again: next)</span><kbd>Ctrl+.</kbd></div>
+      <div class="set-row"><span class="set-lbl">Close focused agent (again: confirm kill)</span><kbd>Ctrl+X</kbd></div>
+      <div class="set-row"><span class="set-lbl">Dictate into the focused pane</span><kbd>Ctrl+R</kbd></div>
+      <div class="set-row"><span class="set-lbl">Type a literal tab in terminal</span><kbd data-keep-ctrl>Ctrl+I</kbd></div>
+    </div>
+    <div class="set-card">
+      <div class="set-ch">Navigation &amp; panes</div>
+      <div class="set-row"><span class="set-lbl">Next agent in workspace</span><kbd>Tab</kbd></div>
+      <div class="set-row"><span class="set-lbl">Next / previous workspace</span><kbd data-keep-ctrl>Ctrl+Tab · Ctrl+Shift+Tab</kbd></div>
+      <div class="set-row"><span class="set-lbl">Search agents and workspaces</span><kbd>Ctrl+K</kbd></div>
+      <div class="set-row"><span class="set-lbl">Focus pane N (again: maximize)</span><kbd>Ctrl+Shift+1…9, 0</kbd></div>
+      <div class="set-row"><span class="set-lbl">Maximize / restore pane</span><kbd>Ctrl+Shift+M</kbd></div>
+      <div class="set-row"><span class="set-lbl">Search in pane</span><kbd>Ctrl+Shift+F</kbd></div>
+      <div class="set-row"><span class="set-lbl">All agents — every workspace in one grid</span><kbd>Ctrl+Shift+A</kbd></div>
+      <div class="set-row"><span class="set-lbl">Font bigger / smaller / reset</span><kbd>Ctrl++ · Ctrl+− · Ctrl+0</kbd></div>
+      <div class="set-row"><span class="set-lbl">Close search / this view</span><kbd>Esc</kbd></div>
+    </div>
+  </section>
+
   </div>
-  <div class="kbd-row"><span>Next agent in workspace</span><kbd>Tab</kbd></div>
-  <div class="kbd-row"><span>Next / previous workspace</span><kbd data-keep-ctrl>Ctrl+Tab · Ctrl+Shift+Tab</kbd></div>
-  <div class="kbd-row"><span>New agent</span><kbd>Ctrl+N</kbd></div>
-  <div class="kbd-row"><span>New agent copying the active one</span><kbd>Ctrl+M</kbd></div>
-  <div class="kbd-row"><span>Go to whoever has waited longest (again: next)</span><kbd>Ctrl+.</kbd></div>
-  <div class="kbd-row"><span>Close focused agent (again: confirm kill)</span><kbd>Ctrl+X</kbd></div>
-  <div class="kbd-row"><span>New task (dashboard)</span><kbd>Ctrl+T</kbd></div>
-  <div class="kbd-row"><span>Dictate (pane or task-board mic)</span><kbd>Ctrl+R</kbd></div>
-  <div class="kbd-row"><span>Focus pane N (again: maximize)</span><kbd>Ctrl+Shift+1…9, 0</kbd></div>
-  <div class="kbd-row"><span>Maximize / restore pane</span><kbd>Ctrl+Shift+M</kbd></div>
-  <div class="kbd-row"><span>Search in pane</span><kbd>Ctrl+Shift+F</kbd></div>
-  <div class="kbd-row"><span>Task board</span><kbd>Ctrl+Shift+B</kbd></div>
-  <div class="kbd-row"><span>Font bigger / smaller / reset</span><kbd>Ctrl++ · Ctrl+− · Ctrl+0</kbd></div>
-  <div class="kbd-row"><span>Type a literal tab in terminal</span><kbd data-keep-ctrl>Ctrl+I</kbd></div>
-  <div class="kbd-row"><span>Close search / this panel</span><kbd>Esc</kbd></div>
+  </div>
+  </div>
 </div>
 </template>

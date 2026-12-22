@@ -1,4 +1,4 @@
-/* ---- Notifications: the bell, its popover, the docked panel, and the three
+/* ---- Notifications: the bell, the docked panel it opens, and the three
  * ways an agent event reaches you when you aren't looking at it (taskbar
  * flash, OS toast, spoken announcement) ----
  *
@@ -10,15 +10,17 @@
  * things it needs through its own ctx), so there is no cycle to trip over.
  */
 
-import { dragWidth, placePop } from '../../lib/dom.js';
-import { Topbar } from '../rail/topbar.js';
+import { dragWidth } from '../../lib/dom.js';
+import { Icons } from '../../lib/icons.js';
+import { renderNotifBell, renderNotifPanel } from './notif-view.js';
 import { Sounds } from '../sounds/sounds.js';
+import { registerEscapable } from '../../lib/escape.js';
 
-import { kbdPop, kbdShortcutsPop, desktopNotifs, notifSpeech } from '../settings/settings.js';
+import { desktopNotifs, notifSpeech } from '../settings/settings.js';
 
-export const notifPopEl = document.getElementById('notif-pop');
 export const notifPanelEl = document.getElementById('notif-panel');
 const notifBtnEl = document.getElementById('notif-btn');
+registerEscapable({ rank: 20, el: () => notifPanelEl, close: () => toggleNotifPanel(false) });
 
 /* newest first: {paneId, agent, ws, kind, text, time, count} — restored from
  * the last run (agents outlive the app in tmux, so "what happened while it was
@@ -28,6 +30,8 @@ const notifs = (() => {
   catch { return []; }
 })();
 let notifUnread = 0;
+// how many were unread when the panel last opened — its header badge
+let notifFresh = 0;
 const NOTIF_MAX = 50;
 
 function persistNotifs() {
@@ -48,6 +52,7 @@ export const notifHandlers = {
   onClear() {
     notifs.length = 0;
     notifUnread = 0;
+    notifFresh = 0;
     persistNotifs();
     renderNotifs();
   },
@@ -57,39 +62,41 @@ export const notifHandlers = {
     persistNotifs();
     renderNotifs();
   },
-  onExpand() {
-    closeNotifPop();
-    notifPanelEl.hidden = false;
-    renderNotifs(); // both lists are only built while they are visible
-  },
   async onOpen(paneId) {
     const pane = ctx.state.panes.get(paneId);
-    if (!pane) { ctx.toast('this agent is gone'); return; }
-    closeNotifPop();
-    ctx.toggleBoard(false);
-    if (pane.session.workspaceId !== ctx.state.selectedWorkspaceId) {
-      await ctx.selectWorkspace(pane.session.workspaceId);
-    }
+    if (!pane) { ctx.toast('this agent is gone', { error: true }); return; }
+    ctx.showGrid();
+    // not on screen: another workspace's — the overview has every one on screen
+    if (!pane.el.isConnected) await ctx.selectWorkspace(pane.session.workspaceId);
     pane.focus();
   },
   onApprove(paneId, always) {
     const pane = ctx.state.panes.get(paneId);
-    if (!pane) { ctx.toast('this agent is gone'); return; }
-    if (!pane.respondToPrompt('yes', always)) ctx.toast("couldn't read the prompt — open the pane");
+    if (!pane) { ctx.toast('this agent is gone', { error: true }); return; }
+    if (!pane.respondToPrompt('yes', always)) ctx.toast("couldn't read the prompt — open the pane", { error: true });
   },
   onDeny(paneId) {
     const pane = ctx.state.panes.get(paneId);
-    if (!pane) { ctx.toast('this agent is gone'); return; }
-    if (!pane.respondToPrompt('no', false)) ctx.toast("couldn't read the prompt — open the pane");
+    if (!pane) { ctx.toast('this agent is gone', { error: true }); return; }
+    if (!pane.respondToPrompt('no', false)) ctx.toast("couldn't read the prompt — open the pane", { error: true });
   },
 };
 
-/* closing the popover marks everything as read — bell back to grey */
-export function closeNotifPop() {
-  if (notifPopEl.hidden) return;
-  notifPopEl.hidden = true;
-  notifUnread = 0;
-  renderNotifs();
+/* The bell opens and closes the panel, a column beside the grid like Files
+ * and Preview (all three can be open side by side). Opening it is looking:
+ * the unread count moves from the bell to the panel's header and the bell
+ * goes back to grey; while it stays open, new events are not unread. */
+export function toggleNotifPanel(show) {
+  notifPanelEl.hidden = !show;
+  notifBtnEl.classList.toggle('active', show);
+  notifBtnEl.setAttribute('aria-pressed', String(show));
+  if (show) {
+    notifFresh = notifUnread;
+    notifUnread = 0;
+  } else {
+    notifFresh = 0;
+  }
+  renderNotifs(); // the list is only built while it is visible
 }
 
 /* dock badge: mirror of the bell's unread count, sent only when it changes.
@@ -102,6 +109,8 @@ export function renderNotifs() {
   for (const n of notifs) {
     const pane = n.kind === 'wait' ? ctx.state.panes.get(n.paneId) : null;
     n.canRespond = !!(pane && pane.awaitingPrompt && pane.promptAnswerable);
+    // the dot beside the workspace name, in the sidebar's colour for it
+    n.wsColor = ctx.state.workspaces.find((w) => w.id === n.wsId)?.color || null;
   }
   if (notifUnread !== lastBadge) {
     lastBadge = notifUnread;
@@ -110,8 +119,8 @@ export function renderNotifs() {
   // answerable prompts float to the top — the rows you can still act on;
   // stable sort keeps time order within each half, notifs itself stays put
   const ordered = [...notifs].sort((a, b) => (b.canRespond === true) - (a.canRespond === true));
-  Topbar.renderNotifications(ordered, notifUnread, notifHandlers);
-  Topbar.renderNotifPanel(ordered, notifHandlers);
+  renderNotifBell(notifUnread);
+  renderNotifPanel(ordered, notifFresh, notifHandlers);
 }
 
 export function pushNotif(pane, kind, text) {
@@ -139,7 +148,7 @@ export function pushNotif(pane, kind, text) {
     });
     if (notifs.length > NOTIF_MAX) notifs.length = NOTIF_MAX;
   }
-  if (notifPopEl.hidden) notifUnread += 1; // a coalesced repeat is still news
+  if (notifPanelEl.hidden) notifUnread += 1; // a coalesced repeat is still news
   persistNotifs();
   renderNotifs();
 }
@@ -193,7 +202,9 @@ function syncMuted() {
 export function init(context) {
   ctx = context;
 
-  document.getElementById('notif-panel-close').addEventListener('click', () => { notifPanelEl.hidden = true; });
+  const closeBtn = document.getElementById('notif-panel-close');
+  Icons.set(closeBtn, 'close');
+  closeBtn.addEventListener('click', () => toggleNotifPanel(false));
   document.getElementById('notif-panel-clear').addEventListener('click', () => notifHandlers.onClear());
 
   /* drag the panel's left edge to resize it — same handle as the preview dock,
@@ -201,29 +212,13 @@ export function init(context) {
   dragWidth(document.getElementById('notif-panel-resizer'), notifPanelEl,
     { key: 'swarmeye.notifPanelWidth', min: 300 });
 
-  notifBtnEl.addEventListener('click', (e) => {
-    e.stopPropagation();
-    if (notifPopEl.hidden) {
-      kbdPop.hidden = true; // popovers are mutually exclusive
-      kbdShortcutsPop.hidden = true;
-      // anchor the popover right below the bell (the top bar can be zoomed)
-      placePop(notifPopEl, notifBtnEl, { align: 'right', gap: 8 });
-      notifPopEl.hidden = false;
-      renderNotifs(); // the list is only built while it is visible
-    } else {
-      closeNotifPop(); // second click on the bell = mark as read
-    }
-  });
-  document.addEventListener('click', (e) => {
-    if (!notifPopEl.hidden && !notifPopEl.contains(e.target)) closeNotifPop();
-  });
+  notifBtnEl.addEventListener('click', () => toggleNotifPanel(notifPanelEl.hidden));
 
   notifBtnEl.addEventListener('dblclick', (e) => {
     e.stopPropagation();
     notifMuted = !notifMuted;
     localStorage.setItem('swarmeye.notifMuted', notifMuted ? '1' : '0');
-    syncMuted();
-    closeNotifPop(); // the two clicks that got us here left it open or shut at random
+    syncMuted(); // the two clicks that got us here toggled the panel twice — back where it was
   });
 
   syncMuted();

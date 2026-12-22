@@ -2,10 +2,10 @@
  *
  * Split out of the one 2416-line pane.js. Everything that answers 'what is this agent doing' — the status dot, the
  * wait/subagent chips, the yes/no prompt buttons, the open-tool-call ledger,
- * and applyHookEvent, which is where main/hooks.js's events land.
+ * and applyHookEvent, which is where the events of main/hooks/ land.
  */
 
-import { FINISHED_MIN_WORK_MS, IDLE_AFTER_MS, INPUT_ECHO_MS, MENU_OPTION_RE, OPEN_CALLS_MAX, READ_ONLY_TOOLS, RIGHTSIZE_MIN_CALLS, RIGHTSIZE_SKIP_ROLES, SUBAGENTS_MAX, fmtWait, prettyModelName } from './pane-const.js';
+import { FINISHED_MIN_WORK_MS, IDLE_AFTER_MS, INPUT_ECHO_MS, MENU_OPTION_RE, OPEN_CALLS_MAX, READ_ONLY_TOOLS, RIGHTSIZE_MIN_CALLS, RIGHTSIZE_SKIP_ROLES, SUBAGENTS_MAX, fmtWait, prettyModelName, promptLabel } from './pane-const.js';
 import { Pane } from './pane.js';
 
 /* Claude Code's idle nudge, the one Notification that carries no menu. */
@@ -17,6 +17,8 @@ Object.assign(Pane.prototype, {
     this.dot.classList.toggle('idle', status === 'idle');
     this.dot.classList.toggle('attn', status === 'attention');
     this.el.classList.toggle('attn', status === 'attention');
+    // blocked on a prompt, as opposed to finished: the frame turns amber
+    this.el.classList.toggle('waiting', !this.exited && this.awaitingPrompt);
     this.busyEl.style.display = status === 'working' ? '' : 'none';
     this.syncWaitChip();
     this.syncSubagents();
@@ -67,10 +69,16 @@ Object.assign(Pane.prototype, {
 
   /* ---- precise state from Claude Code hooks ---- */
 
+  /* statusText keeps the hook's own words — the bell, the OS toast and
+   * Telegram say them in full; the header shows promptLabel's short form and
+   * carries the sentence in its tooltip. */
   setStatusText(text) {
     this.statusText = text || '';
-    this.statusEl.textContent = text || '';
+    this.statusEl.textContent = promptLabel(text);
+    this.statusEl.dataset.tip = text && text !== this.statusEl.textContent ? text : 'What this agent is doing';
     this.statusEl.style.display = text ? '' : 'none';
+    // a finished turn wears the green pill (pane-flat.css)
+    this.statusEl.classList.toggle('done', text === 'done');
   },
 
   syncPromptButtons() {
@@ -258,7 +266,7 @@ Object.assign(Pane.prototype, {
     // model only updates on these two event types: SessionStart (in case a
     // future Claude Code version populates it) and ModelUpdate (the main
     // process's own follow-up after tailing the transcript on Stop, since
-    // the model isn't in the common hook payload — see hooks.js). Every
+    // the model isn't in the common hook payload — see hooks/). Every
     // other event type ignores it, so a stale cached value never stomps a
     // fresher one from the /model-confirmation buffer scan below.
     if ((event === 'SessionStart' || event === 'ModelUpdate') && model) this.setModel(prettyModelName(model));
@@ -313,8 +321,8 @@ Object.assign(Pane.prototype, {
       this.retireOpenCalls();
       this.flagAttention();
       // completion must reach app.js even when flagAttention suppresses its
-      // event (pane focused and watched, or attention already flagged) — a
-      // board task's completion handling hangs off this dedicated status
+      // event (pane focused and watched, or attention already flagged) — an
+      // orchestrator worker's end hangs off this dedicated status
       this.handlers.onStatusChange(this, 'done');
     }
     this.syncPromptButtons();

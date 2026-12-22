@@ -8,8 +8,9 @@
  *
  *   - the markup has to be in the document — most of it arrives from
  *     `features/<area>/<area>.html` (lib/fragments.js);
- *   - the model and effort tables have to be filled — main/models.js owns
- *     them and hands them over `models:list` (features/pane/pane-const.js).
+ *   - the model and effort tables, and the model-value grammar, have to be
+ *     filled — main owns them and hands them over `models:list`
+ *     (features/pane/pane-const.js, features/models/grammar.js).
  *
  * A dynamic import can wait. This file does both, then imports app.js, which
  * pulls the whole feature graph in against a document and a vocabulary that
@@ -23,7 +24,10 @@
 
 import { mountFragments } from './lib/fragments.js';
 import { installModels } from './features/pane/pane-const.js';
+import { installSpellings } from './features/models/grammar.js';
 
 await mountFragments();
-installModels(await window.swarm.listModels());
+const lists = await window.swarm.listModels();
+installModels(lists);
+installSpellings(lists.spellings);
 await import('./app.js');

@@ -13,21 +13,16 @@ the platform.
 | File | Owns |
 |---|---|
 | `main.js` | window lifecycle, the monitors, crash/runstate handlers |
+| `winbounds.js` | the saved window rectangle checked against today's displays — pure, tested |
 | `ptystream.js` | pty output on its way to the renderer — coalesced per session, two beats |
 | `ipc/` | every `ipcMain` channel, one file per domain |
 | `config.js` | `config.json` and the blobs split out of it — atomic writes, `DEFAULTS` backfill, credentials encrypted with `safeStorage` |
 | `log.js` | `appendLog` — the one writer of `swarmeye.log` |
-| `tasklogs.js` | one file per completed task's transcript, read on demand |
-| `sessions.js` | the tmux/PTY manager and every launch command |
-| `hooks.js` | agent state, tokens, cost, summaries — source of truth |
-| `providers.js` | OpenRouter key, catalog and slug decoding |
-| `local.js` | the user's own OpenAI-compatible endpoint — URL, catalog, `lm:` decoding |
-| `lanproxy.js` | the loopback relay a LAN endpoint goes through — spawns, keeps or replaces `scripts/lanproxy-worker.py` |
-| `openai.js` | OpenAI's own API — key, curated model/price table, `oai:` decoding |
-| `codex.js` | the Codex CLI on a ChatGPT subscription — login check, catalog, `codex:` decoding, and the `codex-opencode:` / `codex-pi:` spellings that run the same subscription in those CLIs |
-| `grok.js` | the xAI Grok CLI on an X subscription — login check, catalog and usage over its ACP mode, `grok:` decoding, plus `grok-opencode:` / `grok-pi:` |
-| `kiro.js` | AWS's Kiro CLI on a Kiro plan — login check (`kiro-cli whoami`), catalog (`--list-models`), `kiro:` decoding. No opencode/pi twins |
-| `cursor.js` | the Cursor CLI on a Cursor plan — login check (`cursor-agent status`), catalog (`cursor-agent models`), `cursor:` decoding. No opencode/pi twins |
+| `jsonstate.js` | `readJsonState(file, fallback)` — every own JSON state file: missing is a first run, corrupt is kept as `.corrupt` and logged |
+| `sessions.js` | the tmux/PTY manager |
+| `tmux.js` | the tmux server agents run in: socket per user-data-dir, `TMUX`, the config lines, `startServer`, the Windows keeper command |
+| `upstreams/` | who serves a model and how its launch command is built — the model-value grammar, OpenRouter, the local endpoint and its LAN relay, OpenAI, the Codex/Grok/Kiro/Cursor CLIs, opencode/pi builders ([README](upstreams/README.md)) |
+| `hooks/` | agent state, tokens, cost, summaries — source of truth |
 | `telegram/` | the Telegram bridge — agent events out to one chat, replies back into the agent, and `/ws` `/new` `/agents` to start and list agents from the phone |
 | `roles.js` | the four role presets (prompt + model tier) |
 | `models.js` | the one model and effort table — values, labels, and which are launch flags |
@@ -36,11 +31,13 @@ the platform.
 | `worktree.js` | one git worktree per agent, and landing its branch when the pane closes |
 | `usage.js` | the Claude OAuth usage poll |
 | `skills.js` | clone/symlink/update GitHub skills, discover local ones |
+| `skillmeta.js` | what a skill folder says about itself: SKILL.md frontmatter, local discovery, repo URL parsing — pure, tested |
+| `repo-moved.js` | where a skill's GitHub repo lives now, asked of the API after a fetch fails — pure, tested |
 | `speech.js` | both voice directions — Whisper in, Piper out |
-| `attach.js` | the `@` picker's file list, and a clipboard image written for the agent to open |
+| `attach.js` | the `@` picker's file list, and a clipboard image written for the agent to open (pastes older than 30 days are cleared on the next one) |
+| `wscolors.js` | the workspace identity palette: each new workspace's default, the backfill for configs without one, the list `workspace:set-color` validates against |
 | `preview.js` | find or start a dev server for the preview dock |
 | `template.js` | the standard `CLAUDE.md` copied into new workspaces |
-| `coordinator.js` | one headless `claude -p` call that splits a request |
 | `orchestrator.js` | the lead agent's plan file, watched and consumed |
 | `health.js` | WSL reachability (Windows only) |
 | `update.js` | GitHub release check |
@@ -58,7 +55,7 @@ the platform.
   everything appended to the system prompt shares one — see `sessions.js`.
 - **Every `exec` is a `wsl.exe` spawn on Windows.** Batch related commands.
 - **pty output is batched before it crosses IPC** (`queuePtyData` in
-  `main.js`): 16ms for a session whose pane is on screen, 250ms for one behind
+  `ptystream.js`): 16ms for a session whose pane is on screen, 250ms for one behind
   it. The renderer says which is which over `sessions:visible` — until it has,
   every session counts as visible. Anything that drains the queue has to leave
   the slow half armed, or an agent that goes quiet while hidden strands its
@@ -95,4 +92,4 @@ that actually resulted, `ps -eo args | grep swarmeye_<session>`. For hook-driven
 state without spending an agent turn, drop a payload into
 `<userData>/hook-state/<sessionId>.json` and watch the pane react.
 
-Rationale per module: [`docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md).
+Rationale per module: [`docs/architecture/main.md`](../docs/architecture/main.md).

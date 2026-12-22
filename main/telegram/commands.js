@@ -6,13 +6,13 @@
  * tap is still looked up in config before it is used: callback_data is text
  * the phone sends back, not something this side can trust to be what it drew.
  *
- * Starting an agent is the renderer's job (the scheduler owns every launch),
- * so /new goes out through bridge.spawn and comes back as a session id — see
+ * Starting an agent is the renderer's job (it owns every launch), so /new
+ * goes out through bridge.spawn and comes back as a session id — see
  * features/telegram/remote.js. */
 
 const config = require('../config');
-const providers = require('../providers');
-const grok = require('../grok');
+const openrouter = require('../upstreams/openrouter');
+const grok = require('../upstreams/grok');
 
 // the phone's "/" menu (setMyCommands) and the help text are this one list
 const COMMANDS = [
@@ -21,7 +21,7 @@ const COMMANDS = [
   { command: 'agents', description: 'running agents — reply to one to prompt it' },
   { command: 'usage', description: 'Anthropic, OpenRouter and Grok usage right now' },
 ];
-// same cap task:create puts on a task's text
+// a prompt is typed into the agent's terminal; nothing a phone sends needs more
 const PROMPT_MAX = 4000;
 // /agents is one message per agent, so a reply can reach each one
 const AGENTS_MAX = 20;
@@ -31,9 +31,8 @@ const STATE_LABEL = { working: 'working', waiting: 'waiting on you', idle: 'idle
 // what a /new that started nothing says, by the renderer's reason
 const REFUSAL = {
   'no-window': 'The SwarmEye window is not open — nothing was started.',
-  timeout: 'The app did not answer in time — check the board before trying again.',
-  pending: 'Not started (agent limit?) — the task is pending on the board; start it there.',
-  failed: 'The task could not be created.',
+  timeout: 'The app did not answer in time — check its agents before trying again.',
+  cap: 'Not started — the agent limit is reached. Close an agent and try again.',
 };
 
 function helpText() {
@@ -121,7 +120,7 @@ function openrouterLines(s) {
   return lines;
 }
 
-// the spend is what grok recorded on this machine (main/grok.js usage())
+// the spend is what grok recorded on this machine (main/upstreams/grok.js usage())
 function grokLines(s) {
   if (!s) return [];
   const lines = ['Grok' + (s.tier ? ' — ' + s.tier : '') + ' (this machine)'];
@@ -138,7 +137,7 @@ const failed = (name) => (err) => [name + ': ' + String((err && err.message) || 
 
 async function usage(bridge) {
   const [or, gk] = await Promise.all([
-    providers.fetchSpend().then(openrouterLines, failed('OpenRouter')),
+    openrouter.fetchSpend().then(openrouterLines, failed('OpenRouter')),
     grok.usage().then(grokLines, failed('Grok')),
   ]);
   const blocks = [anthropicLines(bridge.usage()), or, gk].filter((b) => b.length);

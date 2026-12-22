@@ -7,7 +7,7 @@
  * It stays a full SwarmEye citizen by emitting the same local artifacts the
  * pipeline already reads: hook-state JSON files (status, activity list) and
  * a Claude-format transcript JSONL (cost panel, model chip, summaries) —
- * hooks.js needs no changes. Standalone use for testing:
+ * hooks/ needs no changes. Standalone use for testing:
  *
  *   OPENROUTER_API_KEY=… node agent/clean.js --model qwen/qwen3-coder-next
  *   SWARMEYE_API_URL=http://homelab:8000/v1/chat/completions node agent/clean.js --model qwen3-coder
@@ -32,13 +32,14 @@ const IS_OPENROUTER = API_URL === OPENROUTER_URL;
  * `max_completion_tokens` and every reasoning model rejects the old spelling
  * outright ("Unsupported parameter"). It also never streams a reasoning
  * channel — the delta fields read below simply never arrive — so nothing else
- * has to change. See main/openai.js. */
+ * has to change. See main/upstreams/openai.js. */
 const IS_OPENAI = /^https:\/\/api\.openai\.com\//.test(API_URL);
-const MODEL_RE = /^[A-Za-z0-9._/:-]{1,128}$/; // providers.js SLUG_RE minus '~'
+const MODEL_RE = /^[A-Za-z0-9._/:-]{1,128}$/; // main/upstreams/openrouter.js SLUG_RE minus '~'
 const MAX_TOOL_ROUNDS = 100; // one user turn's tool loop; a runaway-model backstop
 const TOOL_OUT_HEAD = 20000; // chars of a tool result the model sees...
 const TOOL_OUT_TAIL = 8000; // ...head and tail, with a truncation marker between
 const BASH_TIMEOUT_MS = 120000;
+const BASH_BUF_MAX = 1000000; // chars kept of a running command's output
 const REQUEST_TIMEOUT_MS = 600000;
 const RETRY_DELAYS_MS = [2000, 6000]; // 429/5xx/network, then the turn gives up
 // Without max_tokens OpenRouter budgets for the model's full output allowance
@@ -91,7 +92,7 @@ let model = args.model;
 const cwd = process.cwd();
 const sessionId = process.env.SWARMEYE_SESSION || '';
 const stateDir = process.env.SWARMEYE_STATE_DIR || '';
-// /clear rotates onto `<base>.<n>.jsonl` — hooks.js treats a new transcript
+// /clear rotates onto `<base>.<n>.jsonl` — hooks/ treats a new transcript
 // path as a fresh conversation and restarts the pane's tally by itself.
 // In-app launches carry no explicit transcript env: the path derives from
 // the state dir the hook env already names. --continue-from keys it to the
@@ -140,7 +141,7 @@ function writeState(event, extra = {}) {
 }
 
 /* Generation speed for one response, as the panel's t/s reading — see
- * swarmeyeTps in main/hooks.js for the two flavours. llama.cpp puts a
+ * swarmeyeTps in main/hooks/transcript.js for the two flavours. llama.cpp puts a
  * `timings` summary in the final chunk of every stream (no request flag
  * needed): predicted_per_second is its own decode rate, prompt processing
  * excluded. Every other server reports nothing, and the fallback is what this
@@ -156,7 +157,7 @@ function tpsOf(usage, timings, wallMs) {
 }
 
 /* One Claude-format transcript line per assistant response — exactly the
- * fields hooks.js reads on Stop: type, message.{id,model,usage,content}.
+ * fields hooks/ reads on Stop: type, message.{id,model,usage,content}.
  * OpenRouter's OpenAI-shape usage maps onto Anthropic's: prompt_tokens
  * includes the cached and cache-written slices, Anthropic's input_tokens
  * excludes them. */
@@ -191,7 +192,7 @@ function appendTranscript(respId, respModel, text, toolCalls, usage, timings, wa
 }
 
 /* The other half of the transcript: what you asked. Nothing in the pipeline
- * reads user turns — hooks.js only ever counts assistant ones — but a
+ * reads user turns — hooks/ only ever counts assistant ones — but a
  * transcript of answers alone would read as half a conversation. */
 function appendUserTurn(text) {
   const entry = {
@@ -237,10 +238,24 @@ const { OPENROUTER_API_KEY, SWARMEYE_API_KEY, ...childEnv } = process.env;
  * Credential paths that could sit inside a workspace are denied by name too. */
 const DENY_RE = /(^|\/)(\.ssh|\.aws|\.gnupg)(\/|$)|(^|\/)\.credentials\.json$/;
 function resolveInCwd(p) {
-  const file = path.resolve(cwd, String(p || ''));
-  const rel = path.relative(cwd, file);
-  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return null;
-  if (DENY_RE.test(file.split(path.sep).join('/'))) return null;
+  // where the path really leads: a link inside the folder can point out of it.
+  // A new file has no real path yet, so its nearest existing folder answers.
+  const asked = path.resolve(cwd, String(p || ''));
+  let head = asked;
+  let tail = '';
+  for (;;) {
+    try { head = fs.realpathSync(head); break; } catch (e) {
+      if (e.code !== 'ENOENT') return null;
+      // it exists but leads nowhere: a dangling link, and a write would follow it
+      if (fs.lstatSync(head, { throwIfNoEntry: false })) return null;
+      tail = path.join(path.basename(head), tail);
+      head = path.dirname(head);
+    }
+  }
+  const file = path.join(head, tail);
+  const rel = path.relative(fs.realpathSync(cwd), file);
+  if (!rel || rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel)) return null;
+  if ([asked, file].some((f) => DENY_RE.test(f.split(path.sep).join('/')))) return null;
   return file;
 }
 
@@ -252,21 +267,55 @@ function clip(s) {
     + s.slice(-TOOL_OUT_TAIL);
 }
 
-function runBash(command) {
+/* Every command leads its own process group, so a timeout or Ctrl+C reaches
+ * what it started and not just bash. Groups that still hold a process are kept
+ * here: outside the pane's own group, nothing else ends them with the pane.
+ * Empty ones are dropped by asking the system, not on 'close': `server >log &`
+ * closes the pipes at once and lives on, and a stale id could be reused. */
+const groups = new Set();
+setInterval(() => groups.forEach((pid) => {
+  try { process.kill(-pid, 0); } catch (e) { if (e.code === 'ESRCH') groups.delete(pid); }
+}), 5000).unref();
+const killGroup = (pid) => { try { process.kill(-pid, 'SIGKILL'); } catch { /* already gone */ } };
+for (const [sig, code] of [['SIGHUP', 129], ['SIGINT', 130], ['SIGTERM', 143]]) {
+  process.on(sig, () => process.exit(code));
+}
+process.on('exit', () => groups.forEach(killGroup));
+
+function runBash(command, signal) {
   return new Promise((resolve) => {
-    const child = spawn('bash', ['-c', command], { cwd, env: childEnv, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn('bash', ['-c', command], { cwd, env: childEnv, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
     let buf = '';
-    let timedOut = false;
-    const timer = setTimeout(() => { timedOut = true; child.kill('SIGKILL'); }, BASH_TIMEOUT_MS);
-    child.stdout.on('data', (d) => { buf += d; });
-    child.stderr.on('data', (d) => { buf += d; });
-    child.on('error', (e) => { clearTimeout(timer); resolve({ ok: false, text: 'spawn failed: ' + e.message }); });
-    child.on('close', (code) => {
+    let killed = '';
+    let done = false;
+    const stop = (why) => { killed = why; killGroup(child.pid); };
+    const onAbort = () => stop('cancelled by user');
+    const timer = setTimeout(() => stop(`killed after ${BASH_TIMEOUT_MS / 1000}s`), BASH_TIMEOUT_MS);
+    signal.addEventListener('abort', onAbort);
+    const finish = (result) => {
+      if (done) return;
+      done = true;
       clearTimeout(timer);
+      signal.removeEventListener('abort', onAbort);
+      resolve(result);
+    };
+    const take = (d) => {
+      if (done) return; // a background process still writing; keep its pipe drained
+      buf += d;
+      if (buf.length > BASH_BUF_MAX) buf = buf.slice(0, TOOL_OUT_HEAD) + '\n…[output dropped]…\n' + buf.slice(-BASH_BUF_MAX / 2);
+    };
+    child.stdout.on('data', take);
+    child.stderr.on('data', take);
+    const end = (code) => {
       const text = clip(buf);
-      if (timedOut) resolve({ ok: false, text: text + `\n[killed after ${BASH_TIMEOUT_MS / 1000}s]` });
-      else resolve({ ok: code === 0, text: code === 0 ? (text || '(no output)') : text + `\n[exit ${code}]` });
-    });
+      if (killed) finish({ ok: false, text: text + `\n[${killed}]` });
+      else finish({ ok: code === 0, text: code === 0 ? (text || '(no output)') : text + `\n[exit ${code}]` });
+    };
+    child.on('error', (e) => finish({ ok: false, text: 'spawn failed: ' + e.message }));
+    child.on('spawn', () => groups.add(child.pid));
+    // bash is done; `server &` holds the pipes open, so 'close' may never come
+    child.on('exit', (code) => setTimeout(end, 200, code));
+    child.on('close', end);
   });
 }
 
@@ -274,7 +323,7 @@ async function runTool(name, input) {
   try {
     if (name === 'bash') {
       if (typeof input.command !== 'string') return { ok: false, text: 'error: command must be a string' };
-      return await runBash(input.command);
+      return await runBash(input.command, turnAbort.signal);
     }
     const file = resolveInCwd(input.path);
     if (!file) return { ok: false, text: 'error: path is outside the working directory' };
@@ -500,7 +549,7 @@ async function runTurn() {
 }
 
 // -------------------------------------------------------------------- input
-/* Raw-mode line reader with the paste contract the task board relies on
+/* Raw-mode line reader with the paste contract prompt injection relies on
  * (clean-agent-plan.md): a chunk containing a newline is a paste and is
  * inserted literally; only a lone Enter keystroke submits. */
 let buffer = '';
@@ -517,7 +566,7 @@ function submit() {
   buffer = '';
   if (!text) { prompt(); return; }
   out('\n');
-  // only the builtins are commands — task text can legitimately start with a
+  // only the builtins are commands — a prompt can legitimately start with a
   // path ("/Users/... has a bug"), which must reach the model, not /help
   if (/^\/(exit|quit|model|yolo|clear|help)(\s|$)/.test(text)) { command(text); return; }
   // a failed turn can leave its user message unanswered; a second consecutive

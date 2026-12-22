@@ -1,6 +1,6 @@
 /* renderer/lib/confirm.js — the app's one click-twice-to-confirm button behaviour,
- * shared by every destructive control (task cards and their categories, the
- * skills screen's remove buttons, archived workspaces). Exposes window.Confirm.
+ * shared by every destructive control (the skills screen's remove buttons,
+ * archived workspaces, the Options reset). Exposes window.Confirm.
  *
  * The armed state lives here rather than as a CSS class alone because all
  * three screens rebuild their rows on unrelated events (git polls, agent

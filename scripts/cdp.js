@@ -36,7 +36,12 @@ async function launchApp({ port = 9333, env = {}, onStderr, seedConfig, appPath 
    * which is exactly the bug that shipped in 3.0.0 — so a caller can drop a
    * config in and get an app with something in it. */
   if (seedConfig) fs.copyFileSync(seedConfig, path.join(userData, 'config.json'));
-  const flags = [`--remote-debugging-port=${port}`, `--user-data-dir=${userData}`];
+  /* A hidden window (a locked screen, a minimized or occluded one) gets no
+   * animation frames, and the rail paints in one: the check then counts zero
+   * tiles on a healthy app. Keep the renderer awake whatever the desktop does. */
+  const flags = [`--remote-debugging-port=${port}`, `--user-data-dir=${userData}`,
+    '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
+    '--disable-background-timer-throttling'];
   const [bin, args] = appPath
     ? [appExecutable(path.resolve(appPath)), flags]
     : [require(path.join(ROOT, 'node_modules', 'electron')), [ROOT, ...flags]];

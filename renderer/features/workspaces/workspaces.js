@@ -16,6 +16,7 @@ import { Confirm } from '../../lib/confirm.js';
 import { toast } from '../../lib/toast.js';
 import { Preview } from '../preview/preview.js';
 import { Explorer } from '../explorer/explorer.js';
+import { leave as leaveOverview } from '../overview/overview.js';
 
 /* { state, grid, syncGrid, syncChrome, panesForWs } — app.js owns the state
  * and the two repaints; this owns what happens to the list. */
@@ -27,7 +28,10 @@ export function init(next) {
 }
 
 export async function selectWorkspace(id) {
-  if (id === ctx.state.selectedWorkspaceId) return;
+  // a selection is also the way out of the overview — even of the workspace
+  // that was already selected, whose grid it then shows again
+  const leftOverview = leaveOverview();
+  if (id === ctx.state.selectedWorkspaceId && !leftOverview) return;
   ctx.state.selectedWorkspaceId = id;
   await window.swarm.selectWorkspace(id);
   Preview.setWorkspace(id); // each workspace remembers its own preview address
@@ -41,7 +45,7 @@ export async function selectWorkspace(id) {
  * that's left to do is say so; the kept metadata reattaches it next launch */
 export function killSessionChecked(id) {
   window.swarm.killSession(id).then((res) => {
-    if (res && !res.ok) toast('could not reach tmux — that agent is still running and will reattach on the next launch');
+    if (res && !res.ok) toast('could not reach tmux — that agent is still running and will reattach on the next launch', { error: true });
   });
 }
 
@@ -87,6 +91,14 @@ export async function renameWorkspace(id, name) {
   const ws = ctx.state.workspaces.find((w) => w.id === id);
   if (ws) ws.name = name; // optimistic; ctx.syncChrome() below repaints the pill
   await window.swarm.renameWorkspace(id, name);
+  ctx.syncChrome();
+}
+
+// main takes only a palette colour (main/wscolors.js); the menu offers no other
+export async function setWorkspaceColor(id, color) {
+  const ws = ctx.state.workspaces.find((w) => w.id === id);
+  if (ws) ws.color = color; // optimistic; ctx.syncChrome() repaints tile and panes
+  await window.swarm.setWorkspaceColor(id, color);
   ctx.syncChrome();
 }
 

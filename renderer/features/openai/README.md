@@ -1,16 +1,16 @@
 # `renderer/features/openai/`
 
-The **OpenAI API key** row in ⌨ Options → Setup: a key from
+The **OpenAI API key** row in ⚙ Settings → Model providers: a key from
 platform.openai.com whose GPT models then appear in every model picker under
 **OpenAI** and run in the clean agent (`agent/clean.js`), billed per token to
-that key. `main/openai.js` is the other half.
+that key. `main/upstreams/openai.js` is the other half.
 
 | File | What it is |
 |---|---|
 | `openai.js` | the row — save / refresh / forget, and the status line |
 
 No CSS of its own: the row reuses `.kbd-row .opt-ctl` and the error line under
-it is styled like `#or-error` (`features/openrouter/openrouter.css`).
+it is styled by the shared `.opt-err` rule (`features/settings/settings.css`).
 
 ## Public interface
 
@@ -21,22 +21,22 @@ wires itself on load — the markup lives in `features/settings/settings.html`
 alone.
 
 It talks to `window.swarm.openai*` (`main/ipc/openai.js`) and hands the models
-it gets to `OpenRouterUI.installOpenai(models)`, which owns the app's model
-table. The key never crosses IPC in either direction.
+it gets to `features/models/catalog.js` `install('openai', models)`, which owns
+the app's model table. The key never crosses IPC in either direction.
 
 ## Why there is no harness picker here
 
 `oai:<id>` is the whole family. The three harness chips are the CLIs an
 **OpenRouter or local** model can run in; only the clean agent talks to
-api.openai.com, so `OpenRouterUI.canPickHarness` is false for an `oai:` value
+api.openai.com, so `canPickHarness` (`features/models/grammar.js`) is false for an `oai:` value
 and `withHarness` leaves one alone. Rewriting it would send the value to
 openrouter.ai, where the model does not exist under that name.
 
 ## How to test
 
 Save a key and watch the status line: it should read `N models`, the input
-should give way to ↻ and ✕, and an **OpenAI** group should be in the Options
-default-model select, the board form's, and the launch card's Provider list —
+should give way to ↻ and ✕, and an **OpenAI** group should be in the Settings
+default-model select and the launch card's Provider list —
 without a restart. A key OpenAI rejects must show `⚠ OpenAI rejected that key`
 and install nothing; ✕ (twice) must take the group back out.
 

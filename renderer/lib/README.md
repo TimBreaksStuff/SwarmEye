@@ -11,9 +11,11 @@ outside `features/`. All ES modules: each area imports what it needs.
 | `confirm.js` | `Confirm.armOrFire`, `.restoreArmed`, `.disarm` |
 | `icons.js` | `Icons.markup(name)`, `Icons.set(el, name)` |
 | `resizable.js` | `Resizable.place`, `.remember` |
-| `toast.js` | `toast(msg)` — the message line at the bottom of the window |
+| `toast.js` | `toast(msg, { error })` — the message line at the bottom of the window; `error: true` (a failure) gives it the `--err` border |
 | `toast.css` | its look |
 | `keys.js` | `IS_MAC`, `modHeld(e)` — the one modifier rule |
+| `duration.js` | `fmtDur(ms, round)` — "1d 3h" / "1h 12m" / "3m", shared by notification rows and usage countdowns |
+| `escape.js` | `registerEscapable({ rank, el, close })`, `escapables()` — what Escape closes, highest rank first |
 | `fragments.js` | `mountFragments()` — each area's markup, from that area's folder |
 
 ## Rules
@@ -22,7 +24,9 @@ outside `features/`. All ES modules: each area imports what it needs.
 - **Anchor popovers with `placePop`, close them with `dismissPop`.** Ten
   popovers each carried their own clamp-to-the-window maths before the sweep.
   `placePop` measures the box, so unhide it *first*; `dismissPop` returns its
-  own teardown, which your `close()` must call.
+  own teardown, which your `close()` must call. `align: 'beside'` opens the
+  box to the anchor's right instead of under it — the icon rail's popovers —
+  growing upward from an anchor in the window's lower half.
 - **One confirm.** `confirm.js` owns app-wide click-twice-to-confirm because
   screens rebuild their rows on unrelated events and would otherwise wipe an
   armed button mid-confirm. Reuse it; do not write a second one.
@@ -42,8 +46,22 @@ outside `features/`. All ES modules: each area imports what it needs.
 - **`tooltip.css` and `toast.css` are the two sheets in here, and they are here
   because no area owns what they style.** The `data-tip` hints come from every corner of the app and the pane
   title's dynamic prompt tip reuses the same element. It loads at slot 3 right
-  after `pane.css`, where its rules used to sit, so `chrome-clean.css` still
+  after the `features/pane/` sheets, where its rules used to sit, so `chrome-clean.css` still
   flattens `.app-tooltip` afterwards — see `renderer/styles/README.md`.
+
+## Escape ranks
+
+Higher is checked first; the first open (not hidden) surface closes and nothing
+below sees the key. A surface on top of another needs the higher rank. A new
+popover registers itself in its own file and picks a free slot here.
+
+| Rank | Surface | File |
+|---|---|---|
+| 40 | Orchestrator card | `features/orchestrator/card.js` |
+| 30 | Notification popover (`#notif-pop`) | `features/notifications/notifications.js` |
+| 20 | Notification panel (`#notif-panel`) | `features/notifications/notifications.js` |
+| 11 | Options view (`#kbd-pop`) | `features/views/views.js` |
+| 10 | Skills view (`#skills-view`) | `features/views/views.js` |
 
 ## How to test
 

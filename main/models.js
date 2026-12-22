@@ -35,7 +35,6 @@ const EFFORTS = [
 ];
 
 const flagsOf = (rows) => rows.filter((r) => r.flag).map((r) => r.value);
-const valuesOf = (rows) => rows.map((r) => r.value);
 
 /* What crosses IPC: [value, label] pairs, which is the shape every select in
  * the renderer is built from. */
@@ -47,7 +46,5 @@ module.exports = {
   /* the values a launch flag may carry */
   MODEL_FLAGS: flagsOf(MODELS),
   EFFORT_FLAGS: flagsOf(EFFORTS),
-  /* every value the UI can send, flag or not */
-  EFFORT_VALUES: valuesOf(EFFORTS),
   pairsOf,
 };

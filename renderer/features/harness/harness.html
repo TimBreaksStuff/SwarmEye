@@ -1,0 +1,18 @@
+<!-- renderer/features/harness/harness.html — the Model providers rows of the
+     CLIs that own their own login. One row template; harness.js stamps it once
+     per CLI into the container, which sits in the Settings view's
+     Command-line agents card. The data-error line is the row's sub-line: the
+     sign-in instruction, or the failure. -->
+<template data-mount="cli-harness-rows">
+  <div id="cli-harness-rows"></div>
+  <template id="cli-harness-row">
+    <div class="set-row"><span class="set-lbl"><span data-name></span><span class="opt-err" data-error hidden></span></span>
+      <span class="opt-ctl">
+        <span class="stt-status" data-status></span>
+        <button class="set-btn primary" data-connect hidden>Connect</button>
+        <button class="set-icon" data-refresh aria-label="Re-fetch models" hidden>↻</button>
+        <button class="set-icon" data-clear aria-label="Forget models" hidden>✕</button>
+      </span>
+    </div>
+  </template>
+</template>

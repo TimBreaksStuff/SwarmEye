@@ -42,7 +42,7 @@ async function ignoredIn(ws, rel) {
     + 'cd "$p" 2>/dev/null || exit 9; '
     + (relPosix ? `cd -- ${shQuote(relPosix)} 2>/dev/null || exit 9; ` : '')
     + 'git rev-parse --git-dir >/dev/null 2>&1 || exit 0; '
-    + 'ls -A | git check-ignore --stdin; rc=$?; [ "$rc" -le 1 ]';
+    + 'ls -A | git -c core.quotepath=off check-ignore --stdin; rc=$?; [ "$rc" -le 1 ]';
   const out = await exec(script, 15000);
   if (out == null) return null;
   return new Set(out.split('\n').map((l) => l.trim()).filter(Boolean));

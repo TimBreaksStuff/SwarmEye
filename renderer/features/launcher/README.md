@@ -17,13 +17,18 @@ those rules sat and where they still have to win from.
 
 ## Public interface
 
-`Launcher.init(host, headline, hint, onLaunch)` and `Launcher.getSettings()`
-→ `{ model, effort, focus, startMode, scope }`. An ES module.
+`Launcher.init(host, headline, hint, onLaunch, openOptions)` (`openOptions` is what the "over your limit" line's link calls) and `Launcher.getSettings()`
+→ `{ model, effort, focus, startMode, scope, workspaceId }`. An ES module.
+
+`Launcher.sync({ workspace, free, workspaces })`: `workspaces` is the "All
+agents" overview's whole list (`features/overview/`). It shows the Workspace
+field, opening on `workspace`, and the Scope field then offers the picked
+workspace's folders. Outside the overview it is null and the field is hidden.
 
 The Harness field follows the Provider: the three OpenRouter CLIs (clean,
 opencode, pi) for an OpenRouter or local model, and on either subscription that
 subscription's own CLI in the clean agent's slot — codex / opencode / pi,
-grok / opencode / pi (`OpenRouterUI.subHarnesses`). opencode and pi reach a
+grok / opencode / pi (`features/models/model-menu.js` `subHarnesses`). opencode and pi reach a
 subscription on a login of their own (`opencode auth login`, `/login` inside
 pi); the card offers them whether or not one exists, because SwarmEye cannot
 see those logins — a missing one is that CLI's sign-in screen in the pane.

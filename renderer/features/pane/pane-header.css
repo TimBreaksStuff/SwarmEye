@@ -1,0 +1,207 @@
+/* ---- pane, part 3 of 6: the header — status dot, role and scope chips,
+ * title, badge, buttons, permission-mode select, rename in place.
+ * Consecutive with pane-usage.css before it and pane-term.css after it. ---- */
+
+.pane-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent-glow);
+  flex: none;
+  animation: dot-working 1.8s ease-in-out infinite;
+}
+@keyframes dot-working {
+  0%, 100% { opacity: 1; box-shadow: 0 0 8px var(--accent-glow); }
+  50% { opacity: 0.55; box-shadow: 0 0 14px var(--accent-glow); }
+}
+.pane-dot.idle {
+  background: var(--muted2);
+  box-shadow: none;
+  animation: none;
+}
+.pane-dot.attn {
+  background: var(--amber);
+  box-shadow: 0 0 8px rgba(245, 181, 68, 0.6);
+  animation: attn-pulse 1.1s ease-in-out infinite;
+}
+@keyframes attn-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.8); }
+}
+.pane.exited .pane-dot {
+  background: var(--err);
+  box-shadow: 0 0 8px rgba(255, 90, 90, 0.5);
+  animation: none;
+}
+
+.pane-role {
+  font-family: var(--font-mono);
+  font-size: calc(var(--fs-2xs) * var(--pane-chrome-text, 1));
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  border: 1px solid var(--border3);
+  background: transparent;
+  border-radius: var(--r-sm);
+  padding: 2px 7px;
+  white-space: nowrap;
+  flex: none;
+}
+
+/* the role preset a pane was launched with — accented so
+ * a swarm of mixed roles reads at a glance */
+.pane-role {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+/* the area or folder a scoped agent may edit inside. Filled rather than
+ * outlined: it is a boundary, not a label, and it has to read as a different
+ * kind of fact from the role beside it. Never uppercased — an area name is
+ * the repo's own words, and a path is case-sensitive. */
+.pane-scope {
+  font-family: var(--font-mono);
+  font-size: calc(var(--fs-2xs) * var(--pane-chrome-text, 1));
+  letter-spacing: 0.04em;
+  color: var(--text);
+  background: color-mix(in srgb, var(--muted) 20%, transparent);
+  border: 1px solid var(--border3);
+  border-radius: var(--r-sm);
+  padding: 2px 7px;
+  max-width: 22ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: none;
+  cursor: pointer;
+}
+.pane-scope:hover { border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+/* every Claude pane wears the chip now — unscoped is the quiet default state,
+ * a bare ⊘ glyph, outlined like a label rather than filled like a boundary */
+.pane-scope.off {
+  color: var(--muted);
+  background: transparent;
+  border-style: dashed;
+  padding: 3px 5px;
+}
+.pane-scope.off svg { width: 12px; height: 12px; display: block; }
+
+.pane-title {
+  font-family: var(--font-mono);
+  font-size: calc(var(--fs-2xs) * var(--pane-chrome-text, 1));
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  /* only as wide as the name: stretching it across the header's spare room
+   * put the rename hover target — and so its tooltip — over half the bar.
+   * margin-right keeps everything after it against the right edge. */
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-right: auto;
+  cursor: text;
+}
+
+
+.pane-badge {
+  font-family: var(--font-mono);
+  font-size: calc(var(--fs-2xs) * var(--pane-chrome-text, 1));
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: var(--err);
+  border: 1px solid rgba(255, 90, 90, 0.4);
+  background: rgba(255, 90, 90, 0.08);
+  border-radius: var(--r-sm);
+  padding: 2px 6px;
+  white-space: nowrap;
+}
+
+.pane-btn {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  line-height: 1;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  width: 22px;
+  height: 20px;
+  cursor: pointer;
+  flex: none;
+  padding: 0;
+  transition: color 0.15s, border-color 0.15s;
+}
+.pane-btn:hover { color: var(--text); border-color: var(--border3); }
+.pane-btn.close:hover { color: var(--err); border-color: rgba(255, 90, 90, 0.4); }
+/* armed = same size (no layout shift under the pointer), just red */
+.pane-btn.close.armed {
+  color: var(--err);
+  border-color: var(--err);
+  background: rgba(255, 90, 90, 0.18);
+}
+.pane-btn.mic svg { width: 13px; height: 13px; display: block; margin: 0 auto; }
+.pane-btn.mic.listening { color: var(--err); border-color: var(--err); }
+/* hands-free (double-click): stays open across submits, so it reads as armed
+   rather than as the single red phrase the plain listening state marks */
+.pane-btn.mic.hands-free { color: var(--accent-text); border-color: var(--accent); }
+
+/* quick-respond to a live permission prompt — approve/deny without opening the pane */
+.pane-btn.approve { color: var(--accent-text); }
+.pane-btn.approve:hover { border-color: var(--accent); background: rgba(255, 255, 255, 0.06); }
+.pane-btn.deny:hover { color: var(--err); border-color: rgba(255, 90, 90, 0.4); }
+
+/* claude permission-mode dropdown */
+.pane-mode {
+  font-family: var(--font-mono);
+  font-size: calc(var(--fs-2xs) * var(--pane-chrome-text, 1));
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  background-color: transparent;
+  border: 1px solid var(--border3);
+  border-radius: var(--r-sm);
+  height: 20px;
+  padding: 0 14px 0 6px;
+  flex: none;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8'><path d='M1 2.5l3 3 3-3' fill='none' stroke='%235b616b' stroke-width='1.5'/></svg>");
+  background-repeat: no-repeat;
+  background-position: right 4px center;
+  transition: color 0.15s, border-color 0.15s;
+}
+.pane-mode:hover { color: var(--text); border-color: var(--faint); }
+.pane-mode:focus { outline: none; border-color: var(--faint); }
+.pane-mode:disabled { opacity: 0.4; cursor: default; }
+.pane-mode option {
+  font-size: calc(var(--fs-sm) * var(--pane-chrome-text, 1));
+  text-transform: none;
+  background: var(--term-bg);
+  color: var(--text);
+}
+
+/* clickable title (rename) */
+
+.pane-title[contenteditable] {
+  color: var(--text);
+  /* the ring sits outside the text rather than padding it, so entering
+   * rename does not make the title jump */
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--r-sm);
+  background: var(--term-bg);
+  /* the resting title is flex: 1 so it eats the header's spare room; while
+   * editing that drew a full-width box around a short name — size to the text
+   * instead, capped at the 20 characters a name can hold */
+  flex: 0 1 auto;
+  min-width: 2ch;
+  max-width: 21ch;
+  overflow: hidden;
+  margin-right: auto; /* keeps the chrome after it against the right edge */
+}
+

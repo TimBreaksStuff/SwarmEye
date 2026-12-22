@@ -9,9 +9,10 @@
   scrollbar-color: var(--border3) transparent;
 }
 
+/* the icon rail, the left menu, the main column — side by side */
 body {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
 }
 
 /* faint background hex grid, temperature2 style */
@@ -46,6 +47,11 @@ body::before {
   --header-bg: rgba(10, 11, 13, 0.82);
   --glass: rgba(20, 24, 30, 0.4);
   --term-bg: #0c0e11;
+  --sidebar: #0d0f12;
+  --card: #121519;
+  --rail-bg: #050607;
+  --rail-icon: #8a9099;
+  --rail-hover: #15181c;
 }
 :root[data-theme-overlay="off"] body::before {
   display: none;
@@ -59,17 +65,8 @@ body::before {
  * the themes selected here.) */
 :root[data-theme-overlay="off"][data-theme="light"],
 :root[data-theme-overlay="off"][data-theme="blue"],
-:root[data-theme-overlay="off"][data-theme="neoblue"],
 :root[data-theme-overlay="off"][data-theme="purple"],
-:root[data-theme-overlay="off"][data-theme="teal"],
-:root[data-theme-overlay="off"][data-theme="rose"],
-:root[data-theme-overlay="off"][data-theme="violet"],
-:root[data-theme-overlay="off"][data-theme="sky"],
-:root[data-theme-overlay="off"][data-theme="indigo"],
-:root[data-theme-overlay="off"][data-theme="fuchsia"],
-:root[data-theme-overlay="off"][data-theme="emerald"],
-:root[data-theme-overlay="off"][data-theme="amber"],
-:root[data-theme-overlay="off"][data-theme="slate"] {
+:root[data-theme-overlay="off"][data-theme="teal"] {
   --border: #1a1c20;
   --border2: #22252b;
   --border3: #2b2e34;
@@ -88,14 +85,14 @@ body::before {
 
 #health-banner {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   font-weight: 600;
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--err);
   border: 1px solid rgba(255, 90, 90, 0.5);
   background: rgba(255, 90, 90, 0.1);
-  border-radius: 100px;
+  border-radius: var(--r-pill);
   padding: 6px 12px;
   white-space: nowrap;
   animation: pill-attn 1.6s ease-in-out infinite;
@@ -103,14 +100,14 @@ body::before {
 
 #reattach-all {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--amber);
   background: rgba(245, 181, 68, 0.08);
   border: 1px solid rgba(245, 181, 68, 0.5);
-  border-radius: 100px;
+  border-radius: var(--r-pill);
   padding: 6px 12px;
   cursor: pointer;
   white-space: nowrap;

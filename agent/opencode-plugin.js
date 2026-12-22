@@ -1,10 +1,10 @@
 /* SwarmEye adapter for opencode (opencode.ai) — the plugin that makes an
  * opencode pane a full SwarmEye citizen.
  *
- * It translates opencode's own events into the two artifacts main/hooks.js
+ * It translates opencode's own events into the two artifacts main/hooks/
  * already watches: the hook-state file (busy / waiting / done + the call in
  * flight) and a Claude-format transcript JSONL (cost, context, model chip and
- * the closing summary). Nothing in hooks.js changes — see ./README.md.
+ * the closing summary). Nothing in hooks/ changes — see ./README.md.
  *
  * Loaded per launch via OPENCODE_CONFIG pointing at a config file whose
  * "plugin" array names this file as a file:// URL, so the user's own opencode
@@ -14,7 +14,7 @@
  * pi-extension.ts) rather than sharing a module: each adapter is loaded by a
  * foreign runtime with its own resolver, and an import that fails there would
  * take the whole agent down. Keep the three in sync by hand — they are ~40
- * lines each and the shapes are fixed by hooks.js.
+ * lines each and the shapes are fixed by hooks/.
  *
  * Everything here is best-effort: an event opencode renames degrades one
  * feature (status falls back to output timing, the cost panel stays empty)
@@ -53,7 +53,7 @@ function writeState(event, extra) {
   } catch { /* status degrades to heuristics; the agent is fine */ }
 }
 
-/* One Claude-format line per assistant message — exactly the fields hooks.js
+/* One Claude-format line per assistant message — exactly the fields hooks/
  * reads on Stop. opencode's token block maps straight onto Anthropic's, with
  * reasoning tokens billed as output (which is how the providers bill them). */
 function appendTranscript(info, text) {
@@ -90,7 +90,7 @@ function appendTranscript(info, text) {
 }
 
 /* The other half of the transcript: what you asked. Nothing in the pipeline
- * reads user turns — hooks.js only ever counts assistant ones — but a
+ * reads user turns — hooks/ only ever counts assistant ones — but a
  * transcript of answers alone would read as half a conversation. */
 function appendUserTurn(text) {
   if (!transcriptPath || !text) return;
@@ -103,7 +103,7 @@ function appendUserTurn(text) {
   try { fs.appendFileSync(transcriptPath, JSON.stringify(entry) + "\n"); } catch { /* history only */ }
 }
 
-/* hooks.js reads a tool call's target from Claude's own field names; opencode
+/* hooks/ reads a tool call's target from Claude's own field names; opencode
  * spells the file tools' argument `filePath`, which would leave the status
  * line blank. One alias, added alongside the real args rather than replacing
  * them. */
@@ -123,7 +123,7 @@ const safe = (fn) => async (...args) => {
 export const SwarmEye = async () => {
   // completed assistant messages waiting to be written, in arrival order, and
   // the text parts streamed for each. Both are flushed at session.idle: the
-  // transcript must be complete *before* the Stop that makes hooks.js read it.
+  // transcript must be complete *before* the Stop that makes hooks/ read it.
   const pending = new Map(); // messageID -> info
   const texts = new Map(); // messageID -> Map(partID -> text)
   const written = new Set();

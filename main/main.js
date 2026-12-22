@@ -1,7 +1,8 @@
-const { app, BrowserWindow, dialog, Menu, crashReporter, nativeImage } = require('electron');
+const { app, BrowserWindow, dialog, Menu, crashReporter, nativeImage, screen } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const config = require('./config');
+const { readJsonState } = require('./jsonstate');
 const { PtyManager } = require('./sessions');
 const { UsageMonitor } = require('./usage');
 const { HookMonitor } = require('./hooks');
@@ -13,6 +14,7 @@ const { SpeechBridge } = require('./speech');
 const { SkillsManager } = require('./skills');
 const { TelegramBridge } = require('./telegram/telegram');
 const registerIpc = require('./ipc');
+const winbounds = require('./winbounds');
 
 let win = null;
 let ptys = null;
@@ -61,11 +63,11 @@ const { flush: flushPtyBuffers, setVisibleSessions } = ptyStream;
 const { appendLog } = require('./log');
 
 /* cleanShutdown/lastHeartbeat change every 20s — they live in their own tiny
- * file so the heartbeat doesn't rewrite all of config.json (which can grow
- * large with archived task logs) three times a minute. */
+ * file so the heartbeat doesn't rewrite all of config.json three times a
+ * minute. */
 const runstateFile = () => path.join(app.getPath('userData'), 'runstate.json');
 function readRunstate() {
-  try { return JSON.parse(fs.readFileSync(runstateFile(), 'utf8')); } catch { return null; }
+  return readJsonState(runstateFile(), null);
 }
 function writeRunstate(state) {
   try { fs.writeFileSync(runstateFile(), JSON.stringify(state)); } catch { /* ignore */ }
@@ -96,7 +98,8 @@ function isLocalUrl(url) {
 
 function createWindow() {
   const cfg = config.load();
-  const bounds = cfg.windowBounds || { width: 1600, height: 950 };
+  // a rectangle saved on a monitor since unplugged opens centred instead
+  const bounds = winbounds.restore(cfg.windowBounds, screen.getAllDisplays().map((d) => d.workArea));
 
   /* "Native Apple style" (Options → Appearance, macOS only). The frame can
    * only be chosen when the window is built, so the flip needs a relaunch —
@@ -261,7 +264,7 @@ app.whenReady().then(() => {
   }
 
   createWindow();
-  try { require('./local').warmLanProxy(); } catch (err) { appendLog('[lanproxy] warm failed: ' + (err && err.stack || err)); }
+  try { require('./upstreams/local').warmLanProxy(); } catch (err) { appendLog('[lanproxy] warm failed: ' + (err && err.stack || err)); }
 
   /* the phone half of the bell: the same hook events, out to one Telegram
    * chat, and every reply back into the agent it answers (main/telegram/) */

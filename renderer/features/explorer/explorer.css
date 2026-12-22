@@ -1,7 +1,7 @@
 /* ---- explorer: the file tree + editor dock beside the grid ----
  *
- * Slot 3, right after preview.css — the two docks share a shape. The topbar
- * button needs nothing here: #topbar-actions > button styles it.
+ * Slot 3, right after preview.css — the two docks share a shape. The rail
+ * button needs nothing here: #iconrail button styles it.
  */
 
 /* a flex child of #body-wrap like #preview; both can be open side by side */
@@ -9,12 +9,26 @@
   position: relative;
   flex: none;
   z-index: 1;
-  width: 360px;
+  width: 340px;
   min-width: 280px;
   min-height: 0;
   display: flex;
   background: var(--surface);
   border-left: 1px solid var(--border);
+  /* file-type tints, lifted for the dark themes; the light ones below */
+  --ex-blue: #7ea6ff;
+  --ex-orange: #fb8c4b;
+  --ex-yellow: #e0b53c;
+  --ex-violet: #b49cff;
+}
+:root[data-theme="light"] #explorer,
+:root[data-theme="blue"] #explorer,
+:root[data-theme="purple"] #explorer,
+:root[data-theme="teal"] #explorer {
+  --ex-blue: #3d6fe0;
+  --ex-orange: #c2410c;
+  --ex-yellow: #a87f00;
+  --ex-violet: #7a4fe0;
 }
 #explorer[hidden] { display: none; }
 
@@ -33,57 +47,84 @@
   flex-direction: column;
 }
 
-#explorer-bar,
+#explorer-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 16px 12px 12px 20px;
+  border-bottom: 1px solid var(--border);
+}
+#explorer-head { flex: 1; min-width: 0; }
+#explorer-heading {
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+#explorer-title {
+  margin-top: 2px;
+  font-family: var(--font-ui);
+  font-size: var(--fs-sm);
+  color: var(--text2); /* --muted is under 4.5:1 on the dark themes */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 #explorer-file-bar {
   flex: none;
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 8px 10px;
+  padding: 8px 12px 8px 20px;
   border-bottom: 1px solid var(--border);
 }
-#explorer-title,
 #explorer-file-name {
   flex: 1;
   min-width: 0;
-  font-size: 11px;
-  color: var(--text2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-#explorer-title::before { content: 'Files'; letter-spacing: 0.04em; text-transform: uppercase; font-size: 10px; }
-#explorer-file-name { font-family: var(--font-mono); color: var(--text); }
 #explorer-editor.dirty #explorer-file-name::after { content: ' ●'; color: var(--amber); }
 
 #explorer-bar button,
 #explorer-file-close {
   flex: none;
-  width: 24px;
-  height: 24px;
+  width: 36px;
+  height: var(--ctl-h);
   padding: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   color: var(--text2);
   background: transparent;
-  border: 1px solid transparent;
-  border-radius: 6px;
+  border: 0;
+  border-radius: var(--r);
   cursor: pointer;
 }
 #explorer-bar button svg,
-#explorer-file-close svg { width: 15px; height: 15px; display: block; }
+#explorer-file-close svg { width: 18px; height: 18px; display: block; }
 #explorer-bar button:hover,
-#explorer-file-close:hover { color: var(--accent-text); border-color: var(--border3); }
+#explorer-file-close:hover { color: var(--text); background: var(--hover); }
+
+#explorer button:focus-visible,
+#explorer-filter-input:focus-visible,
+#explorer-new-name:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 #explorer-save,
 #explorer-ask button {
   flex: none;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--text);
   background: var(--glass);
   border: 1px solid var(--border3);
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   padding: 3px 9px;
   cursor: pointer;
 }
@@ -101,18 +142,48 @@
   border-bottom: 1px solid var(--border);
 }
 #explorer-new[hidden] { display: none; }
-#explorer-new-label { font-size: 10px; color: var(--text2); }
+#explorer-new-label { font-size: var(--fs-2xs); color: var(--text2); }
 #explorer-new-name {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--text);
   background: var(--term-bg);
   border: 1px solid var(--border3);
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   padding: 4px 8px;
   outline: none;
 }
 #explorer-new-name:focus { border-color: var(--accent); }
+
+/* the filter: live, over the rows the tree has loaded */
+#explorer-filter {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--ctl-h);
+  margin: 12px 12px 4px 20px; /* the sides of #explorer-bar's padding */
+  padding: 0 12px;
+  border: 1px solid var(--border3);
+  border-radius: var(--r);
+  background: var(--term-bg);
+  color: var(--muted);
+}
+#explorer-filter svg { flex: none; width: 15px; height: 15px; }
+#explorer-filter:focus-within { border-color: var(--accent); }
+#explorer-filter-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  padding: 0;
+  font-family: var(--font-ui);
+  font-size: var(--fs);
+  color: var(--text);
+  background: none;
+}
+#explorer-filter-input::placeholder { color: var(--muted); }
+#explorer-filter-input:focus-visible { outline: 0; }
 
 /* the tree fills the dock until a file opens; then it keeps a third and the
  * user drags its bottom edge (native resize) to change that */
@@ -120,21 +191,37 @@
   flex: 1;
   min-height: 60px;
   overflow: auto;
-  padding: 4px 0;
-  font-size: 12px;
+  padding: 0 8px 12px;
 }
 #explorer.has-file #explorer-tree {
   flex: none;
   height: 34%;
   resize: vertical;
-  border-bottom: 1px solid var(--border);
+}
+
+.ex-grp {
+  margin: 14px 10px 6px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text2);
 }
 
 .ex-row {
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
+  gap: 8px;
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  font-family: var(--font-ui);
+  font-size: var(--fs-md);
+  font-weight: 500;
+  text-align: left;
   white-space: nowrap;
   color: var(--text);
   cursor: default;
@@ -142,14 +229,47 @@
 }
 .ex-row[data-rel] { cursor: pointer; }
 .ex-row[data-rel]:hover { background: var(--hover); }
-.ex-row.sel { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.ex-row.sel { background: color-mix(in srgb, var(--accent) 12%, transparent); font-weight: 600; }
 .ex-row.current .ex-name { color: var(--accent-text); }
-.ex-caret { flex: none; width: 10px; font-size: 9px; color: var(--text2); text-align: center; }
-.ex-name { overflow: hidden; text-overflow: ellipsis; }
-.ex-dir .ex-name { color: var(--text); }
-.ex-file .ex-name { color: var(--text2); }
-.ex-note { color: var(--muted); font-style: italic; }
+.ex-cv { flex: none; width: 14px; height: 14px; color: var(--muted); transition: transform 0.15s; }
+.ex-row[aria-expanded="true"] .ex-cv { transform: rotate(90deg); }
+.ex-icon { flex: none; width: 17px; height: 17px; stroke: var(--muted); }
+.ex-dir .ex-icon { fill: color-mix(in srgb, var(--accent) 18%, transparent); stroke: var(--accent); }
+.ex-file[data-tint="blue"] .ex-icon { stroke: var(--ex-blue); }
+.ex-file[data-tint="orange"] .ex-icon { stroke: var(--ex-orange); }
+.ex-file[data-tint="yellow"] .ex-icon { stroke: var(--ex-yellow); }
+.ex-file[data-tint="violet"] .ex-icon { stroke: var(--ex-violet); }
+.ex-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ex-tag {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--text2);
+}
+.ex-note { font-size: var(--fs); color: var(--text2); font-style: italic; }
 .ex-err { color: var(--amber); }
+
+#explorer-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 20px;
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-sm);
+  color: var(--text2);
+}
+#explorer-sel {
+  min-width: 0;
+  font-family: var(--font-mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#explorer.has-file #explorer-foot { border-bottom: 1px solid var(--border); }
 
 #explorer-editor {
   flex: 1;
@@ -166,7 +286,7 @@
   align-items: center;
   gap: 6px;
   padding: 8px 10px;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--amber);
   border-bottom: 1px solid var(--border);
 }
@@ -183,7 +303,7 @@
   border: 0;
   outline: none;
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   line-height: 1.5;
   tab-size: 4;
   color: var(--text);
@@ -195,7 +315,7 @@
 
 .explorer-msg {
   flex: none;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--amber);
   padding: 8px 10px;
   border-top: 1px solid var(--border);

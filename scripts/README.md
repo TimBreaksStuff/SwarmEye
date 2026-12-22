@@ -9,12 +9,12 @@ check the app as a whole. Unit tests for `main/` live in
 |---|---|
 | `cdp.js` | shared: boots the app on a throwaway profile and hands back a CDP connection |
 | `boot-check.js` | does the renderer come up clean? |
-| `check-imports.js` | does every name a renderer module uses resolve? |
+| `check-imports.js` | does every name a renderer module uses resolve, and does every import name a real export? |
 | `style-snapshot.js` | did a CSS move change anything? |
 | `setup-mac.sh`, `setup-stt.sh`, `setup-tts.sh` | first-run installs |
 | `publish-github.sh`, `publish-release.sh` | the two publish paths |
 | `stt-stream.py` | the dictation helper `main/speech.js` spawns |
-| `lanproxy-worker.py` | the loopback relay `main/lanproxy.js` spawns for a LAN model endpoint |
+| `lanproxy-worker.py` | the loopback relay `main/upstreams/lanproxy.js` spawns for a LAN model endpoint |
 
 ## The dev tools
 
@@ -37,6 +37,9 @@ is usually in a branch only real data reaches — so the app boots perfectly and
 throws in front of a user. It reports both halves of that: a name another
 module exports and this one forgot to import, and a name another module keeps
 module-private, which needs an `export` as well as the import.
+It also checks the other direction: every `import { x } from './y.js'` names
+something `y.js` really exports. A wrong source module fails the whole
+renderer at link time, so this is what lets a move be checked without booting.
 
 **`boot-check.js` is the one to run after anything structural** — a module
 conversion, a moved file, a changed `<script>` or `<link>`. It fails on an
@@ -46,6 +49,12 @@ loaded, not that it works. `--app <path>` boots a packaged build (a `.app` or
 the executable) instead of the source tree — packaging is where asar paths and
 unpacked scripts break while `npm start` keeps working, so run it on a fresh
 `npm run dist:mac` before a release.
+
+The app it launches is kept awake: a hidden window (locked screen, minimized,
+occluded) gets no animation frames, the rail paints in one, and the check would
+otherwise count zero tiles on a healthy app. On Windows run it with Windows
+`node` from a folder whose `node_modules` Windows can open — a WSL symlink to
+`node_modules` is not one, and the launch fails on `Cannot find module …electron`.
 
 **`style-snapshot.js` is the harness behind the rule that a bulk CSS move is
 verified, not reasoned about.** `renderer/styles/README.md` explains both of

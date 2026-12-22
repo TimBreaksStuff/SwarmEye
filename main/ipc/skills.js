@@ -39,7 +39,8 @@ module.exports = function register(deps) {
   });
   // fire-and-forget: results stream back individually as each git fetch resolves
   ipcMain.handle('skills:check-updates', () => {
-    skills.checkAllUpdates((id, updateAvailable) => sendToWin('skills:update-status', { id, updateAvailable }));
+    // state: { updateAvailable, repoUrl, repoGone } — repoUrl changes when a moved repo was relinked
+    skills.checkAllUpdates((id, state) => sendToWin('skills:update-status', { id, ...state }));
     return { ok: true };
   });
   ipcMain.handle('skills:terminal-command', (e, id) => skills.terminalCommand(id));

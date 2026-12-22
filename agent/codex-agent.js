@@ -7,10 +7,10 @@
  * the session it writes as it goes. So this script runs `codex` as its own
  * child (stdio inherited, so the TUI owns the pane's tty exactly as if it had
  * been launched directly) and tails that rollout beside it, translating it
- * into the two artifacts main/hooks.js already watches: the hook-state file
+ * into the two artifacts main/hooks/ already watches: the hook-state file
  * (busy / waiting / done + the call in flight) and a Claude-format transcript
  * JSONL (tokens, context, model chip and the closing summary). Nothing in
- * hooks.js changes — see ./README.md.
+ * hooks/ changes — see ./README.md.
  *
  * Nothing is written into the user's ~/.codex: the model, the sandbox mode and
  * the role prompt all ride `-c key=value` session overrides, which Codex
@@ -31,7 +31,7 @@ const { args, passthrough, cwd, writeState, appendUserTurn, appendAssistant, sav
   harness('codex', { system: true });
 const codexHome = process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
 
-/* One Claude-format line per completed turn — exactly the fields hooks.js
+/* One Claude-format line per completed turn — exactly the fields hooks/
  * reads on Stop. Codex reports reasoning tokens separately and bills them as
  * output, which is how the provider bills them too; `cached_input_tokens` is a
  * *subset* of `input_tokens` in its accounting and a sibling of it in
@@ -62,7 +62,7 @@ function appendTranscript(model, text, usage, ms) {
  * tools by Claude's spellings, so the one that matters is translated and the
  * rest pass through under their own names. Its arguments arrive as a
  * JSON-*encoded string*, and the shell command inside is keyed `cmd` where
- * hooks.js reads `command`. */
+ * hooks/ reads `command`. */
 const TOOL_NAMES = { exec_command: 'Bash', view_image: 'Read', write_stdin: 'Bash' };
 
 function toolInput(rawArgs) {
@@ -93,6 +93,9 @@ function onLine(line) {
   try { rec = JSON.parse(line); } catch { return; }
   const p = rec && rec.payload;
   if (!p) return;
+  // a cold rollout is unpacked from .zst on resume: a file new since launch,
+  // full of turns the transcript already has
+  if (args.resume && Date.parse(rec.timestamp) < started) return;
   switch (rec.type) {
     case 'session_meta':
       // the id a restart resumes by — it is also the one in the file's name
@@ -142,7 +145,7 @@ function onLine(line) {
         const t = turn || freshTurn();
         turn = null;
         // the transcript must be complete *before* the Stop that makes
-        // hooks.js read it
+        // hooks/ read it
         appendTranscript(model, String(p.last_agent_message || ''), t.usage,
           typeof p.duration_ms === 'number' ? p.duration_ms : Date.now() - t.startedMs);
         writeState('Stop');
@@ -160,7 +163,7 @@ function onLine(line) {
  * scanned instead. The match is the first line: it is a session_meta naming
  * the cwd this process is in, which is what tells our session apart from any
  * other Codex the user has running. */
-function findRollout(since) {
+function rollouts(since) {
   const root = path.join(codexHome, 'sessions');
   const out = [];
   const walk = (dir, depth) => {
@@ -172,11 +175,21 @@ function findRollout(since) {
       if (!/^rollout-.*\.jsonl$/.test(e.name)) continue;
       try {
         const st = fs.statSync(full);
-        if (st.mtimeMs >= since) out.push({ full, at: st.mtimeMs });
+        if (st.mtimeMs >= since) out.push({ full, at: st.mtimeMs, size: st.size });
       } catch { /* raced with a rename */ }
     }
   };
   walk(root, 0);
+  return out;
+}
+
+/* A resumed pane reads the rollout it resumes and no other. For a fresh one, a
+ * rollout that was there before the launch is another agent's. Two fresh panes
+ * in one folder can still take each other's until both have had a prompt;
+ * per-pane worktrees avoid it. */
+function findRollout(since) {
+  const out = rollouts(since)
+    .filter((r) => (args.resume ? r.full.includes(args.resume) : !before.has(r.full)));
   out.sort((a, b) => b.at - a.at);
   for (const cand of out) {
     try {
@@ -199,7 +212,7 @@ function findRollout(since) {
  * dependable across that boundary. Codex flushes whole lines — verified, a
  * poll never lands mid-line — so a partial tail is kept only for safety. */
 function tail(file, onDone) {
-  let offset = 0;
+  let offset = before.get(file) || 0; // a resumed session's history is already in the transcript
   let rest = '';
   let gone = 0;
   const tick = () => {
@@ -258,6 +271,7 @@ if (args.yolo) {
 if (args.system) codexArgs.push('-c', 'developer_instructions=' + JSON.stringify(args.system));
 codexArgs.push(...passthrough);
 
+const before = new Map(rollouts(0).map((r) => [r.full, r.size])); // there at launch -> its size then
 const started = Date.now() - 5000; // a rollout created just before we looked
 run({
   bin: 'codex',

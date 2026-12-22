@@ -11,9 +11,9 @@
   color: var(--text2);
   background: var(--glass);
   border: 1px solid var(--border3);
-  border-radius: 100px;
+  border-radius: var(--r-pill);
   width: 32px;
-  height: 32px;
+  height: var(--ctl-h-sm);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -59,38 +59,71 @@
   flex-direction: column;
 }
 
+/* The header is the Files and Notifications docks' (features/explorer/,
+ * features/notifications/): a heading over a sub-line, then the icon buttons,
+ * so the three docks' headings and dividers line up side by side. The address
+ * row sits under it, where Files has its filter. */
 #preview-bar {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 10px 12px;
+  gap: 4px;
+  padding: 16px 12px 12px 20px;
   border-bottom: 1px solid var(--border);
 }
-#preview-bar button {
-  font-size: 13px;
-  line-height: 1;
-  color: var(--text2);
-  background: var(--glass);
-  border: 1px solid var(--border3);
-  border-radius: 6px;
-  width: 26px;
-  height: 26px;
-  flex: none;
-  cursor: pointer;
-  padding: 0;
+#preview-head { flex: 1; min-width: 0; }
+#preview-heading {
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--text);
 }
-#preview-bar button:hover { color: var(--accent-text); border-color: var(--accent); }
+#preview-sub {
+  margin-top: 2px;
+  font-size: var(--fs-sm);
+  color: var(--text2); /* --muted is under 4.5:1 on the dark themes */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#preview-bar button {
+  flex: none;
+  width: var(--ctl-h);
+  height: var(--ctl-h);
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text2);
+  background: transparent;
+  border: 0;
+  border-radius: var(--r);
+  cursor: pointer;
+}
+#preview-bar button svg { width: 18px; height: 18px; display: block; }
+#preview-bar button:hover { color: var(--text); background: var(--hover); }
+#preview button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+#preview-nav {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 12px 12px 20px; /* the sides of #preview-bar's padding */
+}
 #preview-url {
   flex: 1;
   min-width: 0;
+  height: var(--ctl-h);
+  box-sizing: border-box;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--fs-sm);
   color: var(--text);
   background: var(--term-bg);
   border: 1px solid var(--border3);
-  border-radius: 6px;
-  padding: 5px 8px;
+  border-radius: var(--r);
+  padding: 0 12px;
   outline: none;
 }
 #preview-url:focus { border-color: var(--accent); }
@@ -104,22 +137,20 @@
 
 .preview-msg {
   flex: none;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--amber);
   padding: 8px 12px;
   border-top: 1px solid var(--border);
 }
 .preview-msg[hidden] { display: none; }
 
-/* the auto-reload toggle sits with the reload button it automates */
+/* the auto-reload toggle sits beside the address it reloads */
 #preview-auto-wrap {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 4px;
-  font-size: 10px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  gap: 6px;
+  font-size: var(--fs-xs);
   color: var(--text2);
   cursor: pointer;
   user-select: none;

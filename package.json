@@ -1,13 +1,13 @@
 {
   "name": "swarmeye",
   "productName": "SwarmEye",
-  "version": "3.13.0",
+  "version": "3.105.0",
   "description": "Parallel Claude Code session cockpit",
   "main": "main/main.js",
   "private": true,
   "scripts": {
     "start": "electron .",
-    "test": "node --test test/*.test.js",
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test test/*.test.js",
     "dist": "electron-builder --win",
     "dist:mac": "electron-builder --mac",
     "setup:mac": "bash scripts/setup-mac.sh",

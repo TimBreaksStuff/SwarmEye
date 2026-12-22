@@ -1,4 +1,4 @@
-/* The top bar's "v… available" pill. The Options row it opens is styled by
+/* The breadcrumb row's "v… available" pill. The Options row it opens is styled by
    features/settings/settings.css — this sheet is only the pill.
 
    Cut out of styles/app.css, so it loads in app.css's own slot (before
@@ -6,14 +6,14 @@
 
 #update-pill {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--accent-text);
   background: transparent;
   border: 1px solid var(--accent);
-  border-radius: 100px;
+  border-radius: var(--r-pill);
   padding: 6px 12px;
   cursor: pointer;
   white-space: nowrap;

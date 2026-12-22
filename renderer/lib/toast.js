@@ -10,8 +10,11 @@
 const toastEl = document.getElementById('toast');
 let toastTimer = null;
 
-export function toast(msg) {
+/* `error` frames the line in --err: something the user asked for did not
+ * happen. Everything else — done, info, a hint — leaves it neutral. */
+export function toast(msg, { error = false } = {}) {
   toastEl.textContent = msg;
+  toastEl.classList.toggle('error', error);
   toastEl.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2600);

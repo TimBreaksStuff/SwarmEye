@@ -1,287 +1,336 @@
-/* ---- Settings: the ⌨ Options popover ----
+/* ---- Settings: the Settings view ----
  *
- * Cut out of styles/app.css and styles/chrome-clean.css, in that order, and
- * loaded after both — so these rules sit where they did in the cascade. Only
- * settings-only selectors moved: shared classes the popover happens to use
- * (.kbd-title, which notif-pop, the board head and the roles head style too)
- * stayed behind.
+ * Design A, "Sectioned settings" (3.100.0): a header with the find box, Reset
+ * and Close; a 220px section nav with the version card under it; one section
+ * of cards on the right, max 780px. The design's fixed olive-light palette is
+ * mapped onto the theme tokens, so every theme — dark ones included — keeps
+ * its own surfaces and accent.
  *
- * Redesigned to the settings-window mock (1.60.85): header bar carrying the
- * filter and Reset, two bordered columns, muted uppercase group headers,
- * bordered rows with toggle switches and chip controls, a footer bar for the
- * shortcuts submenu. The mock's fixed light palette maps onto the theme
- * tokens so all ten themes keep working.
+ * Linked after chrome-clean.css. Only this view's selectors live here; the
+ * Native Apple style overrides for it are in styles/native-mac.css.
  */
 
-#kbd-pop, #kbd-shortcuts-pop {
-  position: fixed;
-  z-index: 20;
-  background: var(--surface);
-  backdrop-filter: none;
-  border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--border3));
-  border-radius: 10px;
-  padding: 16px 18px;
-  width: 400px;
-  max-height: calc(100vh - 32px);
-  overflow-y: auto;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25), 0 24px 60px -12px rgba(0, 0, 0, 0.6);
-}
-/* Options alone goes wide and two-column: the sections flow into CSS columns
- * (whole, never split — break-inside) with a divider rule between them. The
- * shortcuts popover keeps the shared 400px above. */
+/* the view — fills the same slot as #grid-wrap and #skills-view, a full view
+ * swapped in (features/views/), not a modal */
 #kbd-pop {
-  width: min(940px, calc(100vw - 16px));
-  padding: 0 24px 20px;
-  columns: 2;
-  column-gap: 48px;
-  column-rule: 1px solid var(--border);
-  /* the full-bleed header/footer bars overhang the padding box by design;
-   * without this that overhang reads as a horizontal scrollbar */
-  overflow-x: hidden;
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  font-family: var(--font-ui);
+  color: var(--text);
 }
-#kbd-pop .kbd-head, #kbd-pop .kbd-submenu-btn { column-span: all; }
-#kbd-pop .kbd-sect { break-inside: avoid; }
+/* one rule for every [hidden] in the view: rows, buttons, pills and sub-lines
+ * all carry a display of their own below, which would outrank the UA's */
+#kbd-pop[hidden],
+#kbd-pop [hidden] { display: none !important; }
 
-#kbd-pop .kbd-title, #kbd-shortcuts-pop .kbd-title {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--accent-text);
-  margin-bottom: 10px;
+#kbd-pop :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
-#kbd-pop .kbd-head, #kbd-shortcuts-pop .kbd-head {
+
+/* ── header ─────────────────────────────────────────────────────────────── */
+.set-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  padding: var(--page-pad);
+}
+.set-h1 {
+  margin: 0;
+  font-size: var(--fs-xl);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+.set-desc {
+  margin: 6px 0 0;
+  font-size: var(--fs-md);
+  color: var(--text2);
+}
+.set-actions {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  margin-bottom: 8px;
+  gap: 8px;
 }
-#kbd-pop .kbd-head .kbd-title, #kbd-shortcuts-pop .kbd-head .kbd-title { margin-bottom: 0; }
-
-/* the header bar — title left, filter + Reset right, full-bleed via negative
- * margins so its border runs edge to edge */
-#kbd-pop .kbd-head {
-  margin: 0 -24px 0;
-  padding: 10px 24px;
-  border-bottom: 1px solid var(--border);
-  gap: 10px;
-}
-#kbd-pop .kbd-head .kbd-title { margin-right: auto; }
-#kbd-pop .kbd-title {
-  font-family: var(--font-ui);
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0;
-  text-transform: none;
-  color: var(--text);
-}
-
-/* the filter box in the header — rows that don't match hide, sections left
- * empty disappear (settings.js) */
-#options-filter {
-  width: 230px;
-  height: 27px;
+.set-find {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 260px;
+  height: var(--ctl-h);
   box-sizing: border-box;
-  font-family: var(--font-ui);
-  font-size: 12px;
+  padding: 0 12px;
+  background: var(--card);
+  border: 1px solid var(--border2);
+  border-radius: var(--r);
+  color: var(--text2);
+}
+.set-find:focus-within { border-color: var(--accent); }
+.set-find > svg { width: 16px; height: 16px; flex: none; }
+#options-filter {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  font: var(--fs-md) var(--font-ui);
   color: var(--text);
-  background: var(--hover);
-  border: 1px solid var(--border3);
-  border-radius: 6px;
-  padding: 0 10px;
+  background: none;
+  border: none;
+  outline: none;
 }
 #options-filter::placeholder { color: var(--muted); }
-#options-filter:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
-#options-reset-btn {
-  height: 27px;
-  padding: 0 11px;
-  font-family: var(--font-ui);
-  font-size: 12px;
-  color: var(--text2);
-  background: none;
-  border: 1px solid var(--border3);
-  border-radius: 6px;
+/* ── buttons ────────────────────────────────────────────────────────────── */
+#kbd-pop .set-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: var(--ctl-h);
+  padding: 0 14px;
+  font: 500 var(--fs) var(--font-ui);
+  color: var(--text);
+  background: var(--card);
+  border: 1px solid var(--border2);
+  border-radius: var(--r);
   cursor: pointer;
   white-space: nowrap;
 }
-#options-reset-btn:hover { color: var(--accent-text); border-color: var(--accent); }
+#kbd-pop .set-btn:hover { border-color: var(--border-hover); }
+#kbd-pop .set-btn > svg { width: 16px; height: 16px; flex: none; }
+#kbd-pop .set-btn.primary {
+  font-weight: 600;
+  color: var(--on-accent);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+#kbd-pop .set-btn.primary:hover { filter: brightness(0.92); }
+#kbd-pop .set-btn:disabled { opacity: 0.5; cursor: default; }
 #options-reset-btn.armed { color: var(--err); border-color: var(--err); }
 
-#kbd-pop .kbd-row, #kbd-shortcuts-pop .kbd-row {
+/* icon-only: ↻ ✕ ▶ — 36×36, aria-label in the markup */
+#kbd-pop .set-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: var(--ctl-h);
+  flex: none;
+  padding: 0;
+  font: var(--fs-md) var(--font-ui);
+  color: var(--text2);
+  background: var(--card);
+  border: 1px solid var(--border2);
+  border-radius: var(--r);
+  cursor: pointer;
+}
+#kbd-pop .set-icon:hover { color: var(--text); border-color: var(--border-hover); }
+#kbd-pop .set-icon.armed { color: var(--err); border-color: var(--err); }
+#kbd-pop .set-icon > svg { width: 14px; height: 14px; }
+
+/* ── body: nav + content ──────────────────────────────────────────────────
+ * The body scrolls as one; the nav sticks. flex-wrap stacks the nav above the
+ * content once the view is too narrow for both. */
+#kbd-main {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border3) transparent;
+}
+.set-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 32px;
+  padding: 20px 40px 48px;
+}
+.set-side {
+  position: sticky;
+  top: 0;
+  flex: 0 0 220px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.set-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.set-nav hr {
+  width: calc(100% - 24px);
+  margin: 10px 12px;
+  border: none;
+  border-top: 1px solid var(--border2);
+}
+.set-nav button {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 10px;
+  height: 40px;
+  padding: 0 12px;
+  font: 500 var(--fs-md) var(--font-ui);
+  color: var(--text2);
+  background: none;
+  border: none;
+  border-radius: var(--r);
+  cursor: pointer;
+  text-align: left;
+}
+.set-nav button > svg { width: 18px; height: 18px; flex: none; }
+.set-nav button:hover { background: var(--hover); color: var(--text); }
+.set-nav button.on {
+  color: var(--text);
+  background: var(--card);
+  box-shadow: 0 0 0 1px var(--border2), 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+.set-nav button.on > svg { color: var(--accent-text); }
+
+/* the version card — update.js fills the pill and swaps the buttons */
+.set-ver {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 14px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+}
+.set-ver-name { font-size: var(--fs-md); font-weight: 600; }
+.set-ver .set-btn { align-self: stretch; }
+.set-ver .stt-status { white-space: normal; }
+
+/* gaps, not margins, between sections and between cards: the find box hides
+ * them with display:none, and a margin on the next one would stay behind */
+.set-content {
+  flex: 1 1 480px;
+  min-width: 0;
+  max-width: 780px;
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+}
+.set-sect {
+  display: flex;
+  flex-direction: column;
   gap: 18px;
-  padding: 4px 0;
-  font-family: var(--font-ui);
-  font-size: 12px;
+}
+.set-sect > h2 {
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+.set-sect-desc {
+  margin: -14px 0 -2px;
+  font-size: var(--fs-md);
   color: var(--text2);
 }
 
-/* ── section headers ──────────────────────────────────────────────────────
- * The <details> groups stopped being an accordion when the popover went
- * two-column: every section is open all the time (settings.js forces it) and
- * the summary is a plain header — inert, no chevron, no border of its own
- * (the rows below carry the separators now). The markup stays <details>
- * because index.html is contended and gains nothing from a swap. */
-.kbd-sect > summary {
-  list-style: none;
-  pointer-events: none;
+/* ── cards and rows ─────────────────────────────────────────────────────── */
+.set-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+.set-ch {
+  padding: 16px 20px 6px;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text2);
+}
+.set-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  padding: 20px 0 6px;
-  font-family: var(--font-ui);
-  font-size: 10.5px;
-  font-weight: 500;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-.kbd-sect > summary::-webkit-details-marker { display: none; }
-
-/* ── option rows ──────────────────────────────────────────────────────────
- * One height and one hairline separator for every row, whatever control it
- * carries. */
-#kbd-pop .kbd-opt {
+  gap: 8px 16px;
+  min-height: 54px;
   box-sizing: border-box;
-  min-height: 36px;
-  padding: 4px 0;
-  gap: 20px;
-  border-top: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
-  font-size: 13px;
+  padding: 6px 20px;
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-md);
   color: var(--text);
 }
+.set-card > .set-row:first-child,
+.set-ch + .set-row,
+#cli-harness-rows > .set-row:first-child { border-top: none; }
+.set-lbl {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+/* the sub-line under a label: a failure, or (.opt-note) an instruction */
+#kbd-pop .opt-err {
+  display: block;
+  margin-top: 2px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+  color: var(--err);
+  overflow-wrap: anywhere;
+}
+/* an instruction reads as prose; only a real failure keeps the mono face */
+#kbd-pop .opt-err.opt-note { font-family: var(--font-ui); color: var(--text2); }
 
 .opt-ctl {
   display: inline-flex;
   align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 8px;
-}
-#kbd-pop .kbd-opt .opt-ctl { min-width: 0; }
-
-/* chip buttons — the design's borderless soft-background rectangles */
-.opt-ctl button {
-  font-family: var(--font-mono);
-  font-size: 13px;
-  line-height: 1;
-  color: var(--text2);
-  background: var(--hover);
-  border: none;
-  border-radius: 6px;
-  width: 24px;
-  height: 24px;
-  cursor: pointer;
-}
-.opt-ctl button:hover { color: var(--accent-text); }
-
-/* worded buttons — Save, Connect, Install, Check, Choose, Restart. The chip
- * above is 24x24 because the ± steppers are; a word does not fit in it and
- * drew clipped or under the control beside it. One rule for all thirteen,
- * replacing the four per-id escapes this used to take (Restart, the two
- * engine Installs + Download, Check, Choose, or-key Save) — and covering the
- * six that never got one: local/OpenAI/Telegram Save, Test, and the two CLI
- * Connects. */
-#kbd-pop .opt-ctl button.opt-btn-word {
-  width: auto;
-  height: auto;
-  padding: 5px 10px;
-  font-family: var(--font-ui);
-  font-size: 11px;
+  min-width: 0;
 }
 
-/* steppers — the − value + trio fuses into one chip; the buttons inside go
- * transparent. :has picks out exactly the button+span+button pattern. */
-#kbd-pop .opt-ctl:has(> button + span + button) {
-  gap: 2px;
-  height: 26px;
-  padding: 0 2px;
-  background: var(--hover);
-  border-radius: 6px;
-}
-#kbd-pop .opt-ctl:has(> button + span + button) button {
-  background: none;
-  width: 22px;
-  height: 22px;
-}
-/* stepper value readouts (menu bar %, font px, agent cap, usage %) */
-.opt-ctl > span {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--text);
-  min-width: 44px;
-  text-align: center;
-}
+/* the local endpoint carries three fields: its controls take the full width
+ * under the label when they don't fit beside it. They never wrap among
+ * themselves — the fields shrink instead, so Save stays on their line — and
+ * the label gives the controls whatever room it doesn't need. */
+#local-row .set-lbl { flex: 0 1 auto; }
+#local-row .opt-ctl { flex: 1 1 420px; flex-wrap: nowrap; }
+#local-row .opt-ctl input { flex: 1 1 100px; min-width: 0; }
+#local-row .opt-ctl input#local-url-input { flex-basis: 200px; }
 
-.opt-ctl select {
-  appearance: none;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--text);
-  background-color: var(--hover);
-  border: none;
-  border-radius: 6px;
-  height: 26px;
-  padding: 0 24px 0 9px;
-  cursor: pointer;
-  /* appearance:none drops the native arrow; mid-gray reads on every theme */
-  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='8' height='5' viewBox='0 0 8 5'><path d='M1 1l3 3 3-3' stroke='%238b959e' stroke-width='1.2' fill='none'/></svg>");
-  background-repeat: no-repeat;
-  background-position: right 9px center;
-  /* the model select's OpenRouter entries are long — cap it or the chip
-   * blows the column open. Wide enough for the longest Anthropic Subscription
-   * label (pane-const.js MODELS), because that one names the tier at the end:
-   * clipped, the row read "Anthropic Subscri…" and no longer said which model
-   * it was. A catalog slug longer than this still ellipsizes. */
-  max-width: 268px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* the key and endpoint fields — every one of them. Only #or-key-input was
- * ever styled; the other five inherited the UA control font, which drew a
- * white box in the system font on every dark theme. */
-#kbd-pop .opt-ctl input[type="text"],
-#kbd-pop .opt-ctl input[type="password"] {
+/* the engine installers' log, a full-width line at the foot of its row */
+#stt-log,
+#tts-log {
+  flex: 1 0 100%;
   box-sizing: border-box;
-  width: 150px;
-  height: 24px;
-  padding: 0 8px;
-  font-family: var(--font-ui);
-  font-size: 11px;
-  color: var(--text);
-  background: var(--surface);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+  color: var(--text2);
+  background: var(--term-bg);
   border: 1px solid var(--border2);
-  border-radius: 6px;
+  border-radius: var(--r);
+  max-height: 140px;
+  overflow: auto;
+  padding: 8px 10px;
+  margin: 0 0 8px;
+  white-space: pre-wrap;
+  word-break: break-all;
 }
-/* the local-endpoint row is the only one carrying three fields and three
- * buttons: it takes the theme row's shape instead — label on its own line, the
- * controls stretched across the full column under it — because on one line the
- * three fields overflowed the column (475px of controls in 414px). */
-#kbd-pop #local-row {
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
-  padding: 6px 0 8px;
-}
-#kbd-pop #local-row .opt-ctl { align-self: stretch; }
-#kbd-pop #local-row .opt-ctl input { min-width: 0; flex: 1 1 auto; }
-#kbd-pop .opt-ctl input[type="text"]::placeholder,
-#kbd-pop .opt-ctl input[type="password"]::placeholder { color: var(--muted); }
-/* the local-endpoint row carries three fields where the others carry one */
-#kbd-pop .opt-ctl input#local-url-input { width: 180px; }
-#kbd-pop .opt-ctl input#local-key-input { width: 110px; }
-#kbd-pop .opt-ctl input#local-ctx-input { width: 72px; }
 
-/* checkboxes drawn as toggle switches — 32×19 pill, 15px knob */
+/* ── switch: a checkbox with role="switch", 40×24 track, 20px knob ──────── */
 .opt-ctl input[type="checkbox"] {
   appearance: none;
-  width: 32px;
-  height: 19px;
-  margin: 0;
-  border-radius: 10px;
+  flex: none;
+  width: 40px;
+  height: 24px;
+  margin: 10px 2px;
+  border-radius: var(--r-pill);
   background: var(--border3);
   position: relative;
   cursor: pointer;
@@ -292,167 +341,194 @@
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 15px;
-  height: 15px;
-  border-radius: 50%;
-  background: #fff;
-  transition: left 0.15s;
-}
-.opt-ctl input[type="checkbox"]:checked { background: var(--accent); }
-.opt-ctl input[type="checkbox"]:checked::after { left: 15px; }
-.opt-ctl input[type="checkbox"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-
-/* ── Setup rows ──────────────────────────────────────────────────────────
- * .opt-btn-word gives these three their size; the min-width on top of it
- * keeps the two engine rows' buttons identical whether they read Install or
- * Reinstall, so they line up down the panel. */
-#stt-install-btn,
-#tts-install-btn,
-#update-action-btn {
-  min-width: 82px; /* the widest of Install / Reinstall / Download / Restart */
-}
-#stt-install-btn:disabled,
-#tts-install-btn:disabled,
-#update-action-btn:disabled { opacity: 0.5; cursor: default; }
-#stt-install-btn:disabled:hover,
-#tts-install-btn:disabled:hover,
-#update-action-btn:disabled:hover { color: var(--text2); }
-
-/* status readouts — the right-hand word of a Setup or provider row (a version,
- * "3 models", "checking…", a file name). Selected through .opt-ctl > span,
- * because that rule — meant for the ± stepper readouts — outranked a bare
- * .stt-status and drew all nine of these centred in a 44px box at the
- * stepper's size and colour. A long one ellipsizes rather than pushing its
- * row open, which is what the three per-id copies of that used to do. */
-#kbd-pop .opt-ctl > span.stt-status {
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  color: var(--muted);
-  min-width: 0;
-  text-align: right;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-#kbd-pop .opt-ctl > span.stt-status.ok { color: var(--accent-text); }
-
-/* ── provider rows' second line ───────────────────────────────────────────
- * The failure, or the sign-in instruction, on a full-width line under the row
- * instead of ellipsizing into the sliver beside the input. One rule for all
- * six (#or-, #local-, #oai-, #codex-, #grok-, #tg-error): before, only
- * #or-error was styled and the other five inherited the popover's default
- * 16px, which drew the Codex and Grok sign-in lines half again the size of
- * every label around them. */
-#kbd-pop .opt-err {
-  padding: 2px 2px 6px;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 1.4;
-  color: var(--err);
-}
-/* the two CLI rows reuse the line for "not signed in — run `codex login`…",
- * which is an instruction and not a warning: same line, quiet colour. */
-#kbd-pop .opt-err.opt-note { color: var(--muted); }
-/* the setup scripts' output while they run — pip, the model and the voice
- * download can take minutes, and silence reads as a hang */
-#stt-log,
-#tts-log {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  line-height: 1.5;
-  color: var(--muted);
-  background: var(--term-bg);
-  border: 1px solid var(--border3);
-  border-radius: 6px;
-  max-height: 120px;
-  overflow: auto;
-  padding: 8px;
-  margin: 0 0 6px;
-  white-space: pre-wrap;
-  word-break: break-all;
-}
-
-/* colour-theme swatch row — label on its own line so the swatches get the
- * full column width to wrap into */
-#kbd-pop .kbd-opt-theme {
-  min-height: 0;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 8px 0 10px;
-}
-#kbd-pop .kbd-opt-theme .opt-ctl {
-  align-self: stretch;
-  flex-wrap: wrap;
-}
-.opt-ctl .theme-dot {
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  padding: 0;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  transition: left 0.15s;
 }
-.theme-dot[data-theme="dark"]   { background: linear-gradient(135deg, #0a0b0d 55%, #d6ff4b 55%); }
-.theme-dot[data-theme="light"]  { background: linear-gradient(135deg, #f2f3f5 55%, #476d0a 55%); }
-.theme-dot[data-theme="orange"] { background: linear-gradient(135deg, #0d0b08 55%, #ff9d2e 55%); }
-.theme-dot[data-theme="blue"]    { background: linear-gradient(135deg, #f2f3f5 55%, #1d4ed8 55%); }
-.theme-dot[data-theme="neoblue"] { background: linear-gradient(135deg, #f2f3f5 55%, #0057ff 55%); }
-.theme-dot[data-theme="purple"]  { background: linear-gradient(135deg, #f2f3f5 55%, #6d28d9 55%); }
-.theme-dot[data-theme="teal"]    { background: linear-gradient(135deg, #f2f3f5 55%, #0f766e 55%); }
-.theme-dot[data-theme="rose"]    { background: linear-gradient(135deg, #f2f3f5 55%, #be123c 55%); }
-.theme-dot[data-theme="violet"]  { background: linear-gradient(135deg, #f2f3f5 55%, #7c3aed 55%); }
-.theme-dot[data-theme="sky"]     { background: linear-gradient(135deg, #f2f3f5 55%, #0369a1 55%); }
-.theme-dot[data-theme="indigo"]  { background: linear-gradient(135deg, #f2f3f5 55%, #4338ca 55%); }
-.theme-dot[data-theme="fuchsia"] { background: linear-gradient(135deg, #f2f3f5 55%, #a21caf 55%); }
-.theme-dot[data-theme="emerald"] { background: linear-gradient(135deg, #f2f3f5 55%, #047857 55%); }
-.theme-dot[data-theme="amber"]   { background: linear-gradient(135deg, #f2f3f5 55%, #9a5b00 55%); }
-.theme-dot[data-theme="slate"]   { background: linear-gradient(135deg, #f2f3f5 55%, #475569 55%); }
-.theme-dot.active {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent-glow);
-}
+.opt-ctl input[type="checkbox"]:checked { background: var(--accent); }
+.opt-ctl input[type="checkbox"]:checked::after { left: 18px; }
 
-/* ── footer ──────────────────────────────────────────────────────────────
- * "Keyboard shortcuts ›" — a full-bleed bar at the bottom, opening its own
- * nested popover. After the .kbd-opt rule above so its border-top wins. */
-#kbd-pop .kbd-submenu-btn {
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: calc(100% + 48px);
-  margin: 16px -24px -20px;
-  padding: 13px 24px;
+/* ── stepper: − value + in one bordered group ───────────────────────────── */
+.set-step {
+  flex-wrap: nowrap;
+  gap: 0;
+  border: 1px solid var(--border2);
+  border-radius: var(--r);
+  background: var(--bg);
+}
+.set-step > button {
+  width: 36px;
+  height: var(--ctl-h);
+  padding: 0;
+  font: var(--fs-lg) var(--font-ui);
+  color: var(--text2);
   background: none;
   border: none;
-  border-top: 1px solid var(--border);
-  font-family: var(--font-ui);
-  font-size: 10.5px;
-  font-weight: 500;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--muted);
-  text-align: left;
+  border-radius: var(--r);
   cursor: pointer;
 }
-#kbd-pop .kbd-submenu-btn:hover { color: var(--text); }
-.kbd-submenu-arrow {
-  font-family: var(--font-ui);
-  font-size: 15px;
-  font-weight: 400;
-  letter-spacing: normal;
-  text-transform: none;
-  color: var(--muted);
-}
-#kbd-pop .kbd-submenu-btn:hover .kbd-submenu-arrow { color: var(--accent-text); }
-
-#kbd-pop kbd, #kbd-shortcuts-pop kbd {
-  font-family: var(--font-mono);
-  font-size: 10px;
+.set-step > button:hover { color: var(--text); background: var(--hover); }
+.set-step > span {
+  min-width: 64px;
+  font: 500 var(--fs) var(--font-mono);
+  text-align: center;
   color: var(--text);
-  background: var(--hover);
-  border: 1px solid var(--border3);
+}
+
+/* ── dropdown: native select, mono value + chevron ──────────────────────── */
+.opt-ctl select {
+  appearance: none;
+  height: var(--ctl-h);
+  max-width: 280px;
+  padding: 0 32px 0 12px;
+  font: var(--fs) var(--font-mono);
+  color: var(--text);
+  background-color: var(--card);
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'><path d='M1 1l4 4 4-4' stroke='%238b959e' stroke-width='1.4' fill='none' stroke-linecap='round'/></svg>");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  border: 1px solid var(--border2);
+  border-radius: var(--r);
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.opt-ctl select:hover { border-color: var(--border-hover); }
+
+/* ── text fields: keys, endpoint, Telegram token ────────────────────────── */
+.opt-ctl input[type="text"],
+.opt-ctl input[type="password"] {
+  box-sizing: border-box;
+  width: 220px;
+  height: var(--ctl-h);
+  padding: 0 12px;
+  font: var(--fs) var(--font-mono);
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border2);
+  border-radius: var(--r);
+}
+.opt-ctl input::placeholder { color: var(--muted); }
+
+/* ── status pills ─────────────────────────────────────────────────────────
+ * Every status readout: neutral grey; .ok green with a dot (installed, a
+ * version up to date, a file chosen). Empty, a pill is not drawn. */
+#kbd-pop .stt-status,
+#kbd-pop .set-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--ctl-h-xs);
+  box-sizing: border-box;
+  padding: 2px 10px;
+  font: 500 var(--fs-sm) var(--font-ui);
+  color: var(--text2);
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  border-radius: var(--r-pill);
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#kbd-pop .stt-status:empty { display: none; }
+#kbd-pop .stt-status.ok {
+  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 14%, transparent);
+}
+#kbd-pop .stt-status.ok::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+}
+#kbd-pop .set-pill { margin-left: 8px; vertical-align: middle; }
+#kbd-pop .set-pill.warn {
+  color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 16%, transparent);
+}
+
+/* ── colour theme tiles ───────────────────────────────────────────────────
+ * Each tile is a mini app in that theme: its page, a dark rail strip, an
+ * accent bar. Colours are the themes' own --bg / --accent (styles/tokens.css),
+ * written out here because a tile must show a theme other than the live one. */
+.set-row-theme { padding-top: 4px; padding-bottom: 16px; }
+#theme-opts {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 12px;
+}
+.theme-dot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  font: 500 var(--fs-sm) var(--font-ui);
+  color: var(--text2);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+.theme-tile {
+  position: relative;
+  width: 100%;
+  height: 56px;
+  box-sizing: border-box;
+  border-radius: var(--r);
+  border: 1px solid var(--border2);
+  background: var(--tile-bg);
+  overflow: hidden;
+}
+.theme-tile::before { /* the rail */
+  content: '';
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  bottom: 6px;
+  width: 9px;
+  border-radius: 3px;
+  background: #1c1e21;
+}
+.theme-tile::after { /* the accent */
+  content: '';
+  position: absolute;
+  left: 21px;
+  right: 6px;
+  bottom: 7px;
+  height: 9px;
+  border-radius: 3px;
+  background: var(--tile-accent);
+}
+.theme-dot[data-theme="dark"]   { --tile-bg: #0a0b0d; --tile-accent: #d6ff4b; }
+.theme-dot[data-theme="orange"] { --tile-bg: #0d0b08; --tile-accent: #ff9d2e; }
+.theme-dot[data-theme="light"]  { --tile-bg: #fafafa; --tile-accent: #4d6a14; }
+.theme-dot[data-theme="blue"]   { --tile-bg: #fafafa; --tile-accent: #1d4ed8; }
+.theme-dot[data-theme="purple"] { --tile-bg: #fafafa; --tile-accent: #6d28d9; }
+.theme-dot[data-theme="teal"]   { --tile-bg: #fafafa; --tile-accent: #0f766e; }
+.theme-dot[data-theme="dark"] .theme-tile::before,
+.theme-dot[data-theme="orange"] .theme-tile::before { background: #000; }
+.theme-dot:hover .theme-tile { border-color: var(--border-hover); }
+.theme-dot.active { color: var(--text); }
+.theme-dot.active .theme-tile {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+/* ── keyboard shortcuts ─────────────────────────────────────────────────── */
+#kbd-pop kbd {
+  font: var(--fs-sm) var(--font-mono);
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border2);
   border-bottom-width: 2px;
-  border-radius: 5px;
-  padding: 3px 7px;
+  border-radius: var(--r-sm);
+  padding: 3px 8px;
   white-space: nowrap;
 }
+.set-keys .set-row { min-height: 44px; }

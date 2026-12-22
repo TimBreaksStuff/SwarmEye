@@ -10,8 +10,8 @@
  * sheet, in cascade order. Two declarations can only ever fight each other if
  * they name the same property, so if each property's sequence is unchanged,
  * the winner is unchanged for every element — including the ones no snapshot
- * can reach because they are built at runtime (board cards,
- * skill rows). It needs no rendering and has no noise floor at all.
+ * can reach because they are built at runtime (skill rows,
+ * pane headers). It needs no rendering and has no noise floor at all.
  *
  * The default mode is the weaker, complementary one: walk the live DOM in
  * every view and theme and record the full computed style of every element.
@@ -38,12 +38,9 @@ const PORT = Number(process.env.SNAP_PORT || 9333);
  * every layout change, an id does not. */
 const VIEWS = {
   shell: '1',
-  board: 'document.getElementById("board").hidden = false; 1',
-  skills: 'document.getElementById("board").hidden = true; document.getElementById("skills-view").hidden = false; 1',
+  skills: 'document.getElementById("skills-view").hidden = false; 1',
   options: 'document.getElementById("skills-view").hidden = true; document.getElementById("kbd-pop").hidden = false; 1',
-  shortcuts: 'document.getElementById("kbd-pop").hidden = true; document.getElementById("kbd-shortcuts-pop").hidden = false; 1',
-  coordinator: 'document.getElementById("kbd-shortcuts-pop").hidden = true; document.getElementById("coord-modal").hidden = false; 1',
-  notifications: 'document.getElementById("coord-modal").hidden = true; document.getElementById("notif-panel").hidden = false; 1',
+  notifications: 'document.getElementById("kbd-pop").hidden = true; document.getElementById("notif-panel").hidden = false; 1',
   preview: 'document.getElementById("notif-panel").hidden = true; document.getElementById("preview").hidden = false; 1',
   reset: 'document.getElementById("preview").hidden = true; 1',
 };
@@ -80,7 +77,7 @@ const WALKER = `(() => {
    * gauges encode it as a stroke-dashoffset, so widths, transform origins and
    * dash offsets differ between two runs of the same code no matter how long
    * you wait. Nothing in them is a rule anyone moves — they are styled from
-   * rail.css alone — so they are skipped rather than tolerated. */
+   * the rail sheets alone — so they are skipped rather than tolerated. */
   const LIVE_DATA = '#usage, [id^="gauge-"]';
   const all = document.querySelectorAll('*');
   for (const el of all) {

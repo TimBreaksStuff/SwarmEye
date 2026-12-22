@@ -3,6 +3,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { app } = require('electron');
+const { readJsonState } = require('./jsonstate');
 const { IS_WIN, exec } = require('./platform');
 
 const USAGE_URL = 'https://api.anthropic.com/api/oauth/usage';
@@ -76,10 +77,9 @@ function pct(utilization) {
 }
 
 // the API reports resets_at as an ISO-8601 string; normalize to epoch ms
-// here so every downstream comparison (the "next session" scheduler gate,
-// task creation's Number.isFinite check) can compare it against Date.now()
+// here so every downstream comparison can compare it against Date.now()
 // directly instead of re-parsing a string that a bare `<` would silently
-// treat as NaN (always false, so a task would never wait for the reset)
+// treat as NaN (always false)
 function resetsAtMs(v) {
   if (v == null) return null;
   const ms = new Date(v).getTime();
@@ -93,12 +93,12 @@ function window(w) {
 
 /* Its own file, not config.json — the runstate.json split in main.js, for the
  * same reason: this snapshot is ~150 bytes and is rewritten every 90 seconds,
- * while config.json carries the archived task logs and is six figures of bytes,
- * so writing it there sized every poll by the archive. */
+ * while config.json is far larger, so writing it there sized every poll by
+ * everything else in it. */
 const SNAPSHOT_FILE = () => path.join(app.getPath('userData'), 'usage-snapshot.json');
 
 function readSnapshot() {
-  try { return JSON.parse(fs.readFileSync(SNAPSHOT_FILE(), 'utf8')); } catch { return null; }
+  return readJsonState(SNAPSHOT_FILE(), null);
 }
 
 function writeSnapshot(snapshot) {

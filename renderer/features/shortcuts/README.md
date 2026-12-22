@@ -24,16 +24,17 @@ keyboard map is. `ctx` is that list of verbs, handed over once by `app.js`.
 ## Public interface
 
 `init(ctx)` — installs the `keydown` listener and localises the labels in the
-Options → Keyboard shortcuts panel. Also exports `isShortcut(e)` (for the pane
-to hand xterm), `focusedPane()` and `handleShortcut(e)`.
+Settings → Keyboard shortcuts panel. Also exports `isShortcut(e)` (for the pane
+to hand xterm), `focusedPane()`, and `handleShortcut(e)`.
 
-`ctx` is `{ state, grid, boardEl, escapable, toggleBoard, toggleSkills,
-selectWorkspace, cycleWorkspace, newAgentShortcut, cloneActiveAgent }`.
+`ctx` is `{ state, grid, showGrid, toggleOverview,
+selectWorkspace, cycleWorkspace, newAgentShortcut, cloneActiveAgent }`. `Ctrl+K` focuses the left menu's search field (`features/search/`,
+imported here directly). `Ctrl+Shift+A` is the "All agents" overview
+(`features/overview/`).
 
-**`escapable` is built by `app.js`, not here.** Almost every entry pairs
-another area's element with that area's own close function, and `app.js` is the
-one file that already imports all of them. Building it here would mean
-importing every area into the keyboard map.
+**Escape walks `lib/escape.js`'s `escapables()`.** Each area registers its own
+surface and close function there, so nothing here imports the areas. Ranks:
+`renderer/lib/README.md`.
 
 ## The one platform rule
 
@@ -47,7 +48,6 @@ rewrites the labels on macOS. Two opt out with `data-keep-ctrl`: `Ctrl+Tab`
 
 ## How to test
 
-`npm start`. `Ctrl/Cmd+T` opens the task board and `Esc` closes it; with a
-popover *and* the board open, `Esc` closes the popover first and the board
-second. On macOS the Options → Keyboard shortcuts panel should read `⌘T`, not
-`Ctrl+T`, while `Ctrl+Tab` stays `Ctrl`.
+`npm start`. Open Settings and type in Find a setting: `Esc` clears
+the search first and closes Settings second. On macOS the Settings → Keyboard shortcuts
+section should read `⌘N`, not `Ctrl+N`, while `Ctrl+Tab` stays `Ctrl`.

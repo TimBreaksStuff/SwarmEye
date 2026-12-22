@@ -1,0 +1,186 @@
+/* ---- rail, part 5 of 7: the dark icon rail at the window edge, and the
+ * breadcrumb row over the main area. Consecutive with rail-usage.css before it
+ * and leftbar-flat.css after it. ----
+ *
+ * The rail is dark in every theme: --rail-bg and its tones are set per
+ * theme in styles/tokens.css (and native-mac.css), never derived from the
+ * page's own ramp. The one exception is the active tile: a glow of the
+ * theme's accent, lifted for the dark rail. */
+
+/* ============================ ICON RAIL ============================ */
+
+#iconrail {
+  position: relative;
+  z-index: 3;
+  flex: none;
+  width: 64px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 16px 0;
+  background: var(--rail-bg);
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+}
+
+#logo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  margin-bottom: 14px;
+  flex: none;
+  user-select: none;
+}
+#logo .logo-icon { width: 32px; height: 32px; display: block; }
+
+#iconrail-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+/* every rail control is one 44px rounded square with a 22px duotone icon:
+ * a 1.6 stroke over a currentColor fill at reduced opacity */
+#iconrail button {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--rail-icon);
+  cursor: pointer;
+  transition: color .12s, background .12s;
+}
+#iconrail button svg { width: 22px; height: 22px; display: block; stroke-width: 1.6; }
+
+#iconrail button:hover {
+  color: var(--rail-icon-hover);
+  background: var(--rail-hover);
+}
+/* a dock or view the button opened is showing */
+#iconrail button.active {
+  color: var(--rail-icon-active);
+  background: var(--rail-active);
+}
+#iconrail button:focus-visible {
+  outline: 2px solid var(--rail-icon-active);
+  outline-offset: 2px;
+}
+
+/* Options sits at the rail's foot */
+#kbd-help { margin-top: auto; }
+
+/* collapsed left menu: the panel reads empty */
+#leftbar-toggle[aria-pressed="false"] .lt-fill { display: none; }
+
+/* Appearance (Auto / Light / Dark) — shown only while "Native Apple style" is
+ * on, since that is the one mode where light vs dark is not the swatch row's
+ * job. It carries all three icons and reveals one; both rules have to outrank
+ * the generic button pair above, which sets display on the button and on
+ * every svg inside it. */
+#appearance-btn[hidden] { display: none; }
+#iconrail #appearance-btn > .ap-ic { display: none; }
+#iconrail #appearance-btn[data-appearance="system"] > .ap-auto,
+#iconrail #appearance-btn[data-appearance="light"] > .ap-light,
+#iconrail #appearance-btn[data-appearance="dark"] > .ap-dark { display: block; }
+
+/* =========================== BREADCRUMB =========================== */
+
+#crumbs {
+  flex: none;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 32px;
+  /* opaque: the page's honeycomb wash is brightest right here */
+  background: var(--bg);
+  font-size: var(--fs);
+  color: var(--muted);
+  white-space: nowrap;
+}
+/* over a full view (Skills, Settings) the crumb lines up with the page title */
+#crumbs:has(#crumbs-path.in-view) { padding: 0 40px; } /* --page-pad's sides */
+#crumbs .spacer { flex: 1; }
+
+#crumbs-path {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+#crumbs-path[hidden] { display: none; }
+#crumbs-path .crumb-current {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text);
+  font-weight: 600;
+}
+/* a full view (Skills, Settings) open over the workspace: its name becomes the last
+ * crumb, and the workspace steps back to an ordinary one */
+#crumbs-path .crumb-view { display: none; }
+#crumbs-path.in-view .crumb-view { display: inline; }
+#crumbs-path.in-view .crumb-current { color: inherit; font-weight: inherit; }
+#crumbs-path .crumb-view-name { color: var(--text); font-weight: 600; }
+
+/* transient chips: one shape, three tones, no pulse */
+#crumbs .crumb-chip {
+  flex: none;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 10px;
+  border-radius: var(--r-sm);
+  font-family: var(--font-ui);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+  cursor: pointer;
+  animation: none;
+  box-shadow: none;
+  transition: background .15s, border-color .15s;
+}
+
+#crumbs .crumb-chip[hidden] { display: none; }
+
+#crumbs .chip-err {
+  cursor: default;
+  color: var(--err);
+  border: 1px solid color-mix(in srgb, var(--err) 40%, var(--border2));
+  background: color-mix(in srgb, var(--err) 10%, transparent);
+}
+
+#crumbs .chip-amber {
+  color: var(--amber);
+  border: 1px solid color-mix(in srgb, var(--amber) 40%, var(--border2));
+  background: color-mix(in srgb, var(--amber) 8%, transparent);
+}
+
+#crumbs .chip-accent {
+  color: var(--accent-text);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border2));
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+#crumbs .chip-amber:hover { background: color-mix(in srgb, var(--amber) 16%, transparent); }
+
+#crumbs .chip-accent:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+
+#crumbs .crumb-chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}

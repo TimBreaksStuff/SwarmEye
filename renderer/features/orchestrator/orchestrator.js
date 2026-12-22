@@ -1,47 +1,39 @@
 /* The orchestrator: a lead agent that plans, workers that execute.
  *
- * The coordinator (renderer/features/coordinator/coordinator.js) splits a *sentence* — one headless
- * haiku call with no tools and no view of the code. This is the other thing: a
- * real agent in a pane that reads the repo, decides what the work is, and
+ * A real agent in a pane that reads the repo, decides what the work is, and
  * hands each piece to a worker on whatever model workers are worth. The lead
- * stays live and is told how each worker went, so it can queue a second wave
+ * stays live and is told how each worker went, so it can start a second wave
  * or call the job done.
  *
- * Nothing here is a new kind of agent. The lead is an ordinary board task
- * (mode 'now', close-on-complete off) so the scheduler's own launch sequence
- * types its brief; every worker is an ordinary board task on the worker model,
- * so the agent cap, the usage gate and the OpenRouter billing rules all apply
- * unchanged. The only new mechanism is the plan file, which main/orchestrator.js
- * watches and consumes — see its header for why a file and not a socket.
+ * Nothing here is a new kind of agent. The lead and every worker start through
+ * startPrompted (features/addagent/launch.js), so the agent cap, the launch
+ * sequence and the OpenRouter billing rules all apply unchanged. A worker is
+ * closed once its prompt's turn ends; the lead keeps its pane. The only new
+ * mechanism is the plan file, which main/orchestrator.js watches and consumes
+ * — see its header for why a file and not a socket.
  *
- * A popover built here rather than in index.html, which gains one stylesheet
- * link and nothing else. */
+ * This file runs a job once its lead is up: the leads, their waves, the
+ * reports back, and the crew shown in the lead's grid cell. The card that
+ * launches a lead is card.js. */
 
-/* The mode/model/effort tables come from pane-const.js, not from Pane's
- * statics. Same arrays either way — Pane.MODELS *is* this one, which is why an
- * OpenRouter catalog pushed into it shows up in every picker — but reading
- * them here off the class meant importing the class, and the class imports
- * openrouter.js, which imports this file. That cycle is what left `Pane` in
+/* The mode/model/effort tables come from pane-const.js, not from the Pane
+ * class. One array for every picker, which is why an OpenRouter catalog
+ * pushed into it shows up in all of them — and reading it off the class meant
+ * importing the class, which imports openrouter.js, which imports this file. That cycle is what left `Pane` in
  * the temporal dead zone while this module built its selects. */
 import { MODELS } from '../pane/pane-const.js';
 
 import { elt } from '../../lib/dom.js';
-import { modHeld } from '../../lib/keys.js';
-import { Resizable } from '../../lib/resizable.js';
-import { OpenRouterUI } from '../openrouter/openrouter.js';
+import { isBare, launchRefusal, slugOf } from '../models/grammar.js';
+import { openModelMenu } from '../models/model-menu.js';
 import { pending } from '../update/update.js';
 
-import {
-  createTask,
-  TASK_SUBMIT_DELAY_MS,
-} from '../scheduler/scheduler.js';
+import { startPrompted } from '../addagent/launch.js';
+import { SUBMIT_DELAY_MS } from '../addagent/inject.js';
 
-const PLAN = '.swarmeye/plan.json'; // what the brief tells the lead to write
-const MAX_ROWS = 8;                 // main/orchestrator.js enforces the same cap
+export const PLAN = '.swarmeye/plan.json'; // what the brief tells the lead to write
 // ...and however many waves it writes, one job gets this many workers in total
-const MAX_WORKERS = 12;
-const REQUEST_MAX = 4000;
-const SIZE_KEY = 'swarmeye.orchSize';
+export const MAX_WORKERS = 12;
 const LEADS_KEY = 'swarmeye.leads';
 
 // how long a finished worker's closing summary is waited for before its report
@@ -53,20 +45,22 @@ const SUMMARY_POLL_MS = 500;
 const IDLE_POLL_MS = 500;
 const AFTER_SEND_MS = 1200;
 // worker text and summary are quoted back to the lead — enough to recognise
-// the task and read the outcome, not the whole transcript (every agent pays
+// the job and read the outcome, not the whole transcript (every agent pays
 // for its own context on every turn)
 const QUOTE_TEXT = 120;
 const QUOTE_SUMMARY = 400;
 
-let ctx = null;   // { state, toast } — from app.js, like the scheduler's
-let roles = [];   // [{key, label}] — the role menu the lead may pick from
+let ctx = null;   // { state, toast, syncGrid } — from app.js
 
-/* One entry per live lead. `workers` is the set of task ids it queued that are
- * still running, `queue` the reports waiting for it to finish its turn. The
- * durable half (workspace, worker model, worker ids) is mirrored into
- * localStorage so a renderer reload doesn't orphan a running swarm — a
+/* One entry per live lead. `workers` is the set of worker session ids still
+ * on their prompt, `queue` the reports waiting for the lead to finish its
+ * turn. The durable half (workspace, worker model, workers, crew) is mirrored
+ * into localStorage so a renderer reload doesn't orphan a running swarm — a
  * renderer-only convenience that costs no IPC. */
-const leads = new Map(); // leadSessionId -> { workspaceId, workerModel, taskId, workers:Set, crew:[], shown, queue:[], flushing }
+const leads = new Map(); // leadSessionId -> { workspaceId, workerModel, workers:Set, crew:[], shown, queue:[], flushing }
+
+// worker session id -> its settled closing summary, while a report waits for it
+const summaries = new Map();
 
 function save() {
   const out = {};
@@ -74,7 +68,6 @@ function save() {
     out[id] = {
       workspaceId: lead.workspaceId,
       workerModel: lead.workerModel,
-      taskId: lead.taskId,
       workers: [...lead.workers],
       crew: lead.crew,
       shown: lead.shown,
@@ -86,199 +79,14 @@ function save() {
 /* What a model value is called in prose — the brief and the chip both say it.
  * 'default' is the account's own model, and naming it "default" in a sentence
  * the lead reads would be nonsense. */
-function modelLabel(model) {
+export function modelLabel(model) {
   if (!model || model === 'default') return 'the account default model';
-  return OpenRouterUI.slugOf(model) || model;
-}
-
-/* ── the card ─────────────────────────────────────────────────────────── */
-
-const pop = elt('div');
-pop.id = 'orch-pop';
-pop.hidden = true;
-
-const box = elt('div', 'orch-box');
-const head = elt('div', 'orch-head');
-const titleEl = elt('div', 'kbd-title', 'Orchestrator');
-const closeBtn = elt('button', 'pill', 'Close');
-closeBtn.type = 'button';
-closeBtn.dataset.tip = 'Close (Esc)';
-head.append(titleEl, closeBtn);
-
-const metaEl = elt('div', 'orch-meta');
-const inputEl = elt('textarea', 'orch-input');
-inputEl.rows = 6;
-inputEl.maxLength = REQUEST_MAX;
-inputEl.placeholder = 'What should get built? The lead reads the code, then delegates the pieces…';
-
-const rowsEl = elt('div', 'orch-rows');
-const leadSel = document.createElement('select');
-const workerSel = document.createElement('select');
-const harnessSel = document.createElement('select');
-harnessSel.hidden = true;
-
-function labelled(text, tip, ...controls) {
-  const row = elt('label', 'orch-row');
-  const name = elt('span', 'orch-label', text);
-  name.dataset.tip = tip;
-  row.append(name, ...controls);
-  return row;
-}
-
-rowsEl.append(
-  labelled('lead', 'The agent that plans and delegates — it reads the code, so this is where a strong model pays', leadSel),
-  labelled('workers', 'Every task the lead queues runs on this — defaults one tier below the lead until you pick one. Change it later from the lead’s pane.', workerSel, harnessSel)
-);
-
-const noteEl = elt('div', 'orch-note');
-const launchBtn = elt('button', 'pill pill-primary', 'Launch lead');
-launchBtn.type = 'button';
-const foot = elt('div', 'orch-foot');
-foot.append(noteEl, launchBtn);
-
-box.append(head, metaEl, inputEl, rowsEl, foot);
-pop.append(box);
-document.body.appendChild(pop);
-
-/* Both selects are built from MODELS, the renderer's one model table —
- * OpenRouterUI.install() has already pushed the catalog into it, so a catalog
- * model needs no second list here. Filled on open rather than at load: at load
- * the catalog isn't in yet. */
-function fillModels(sel, chosen) {
-  sel.textContent = '';
-  for (const [value, text] of MODELS) sel.add(new Option(value === 'default' ? 'Anthropic Subscription: default model' : text, value));
-  if (chosen && [...sel.options].some((o) => o.value === chosen)) sel.value = chosen;
-}
-
-/* An OpenRouter pick can run in any of three harnesses; which one is a select
- * of its own beside the model, exactly as the board form does it, and the
- * prefix is rewritten on the way out. A Claude tier hides it. */
-function fillHarnesses() {
-  if (harnessSel.options.length) return;
-  for (const [prefix, label, tip] of OpenRouterUI.HARNESSES) {
-    const opt = document.createElement('option');
-    opt.value = prefix;
-    opt.textContent = label;
-    opt.title = tip;
-    harnessSel.appendChild(opt);
-  }
-}
-
-function pickedWorkerModel() {
-  const v = workerSel.value;
-  if (!OpenRouterUI.canPickHarness(v) || !harnessSel.value) return v;
-  // withHarness, not a prefix concatenation: a local worker stays on the
-  // user's endpoint in the CLI picked beside it (openrouter.js)
-  return OpenRouterUI.withHarness(v, harnessSel.value);
-}
-
-function syncWorkerDeps() {
-  const or = OpenRouterUI.canPickHarness(workerSel.value);
-  if (or) fillHarnesses();
-  harnessSel.hidden = !or;
-  if (or && !harnessSel.value) harnessSel.value = OpenRouterUI.harnessPrefix();
-  noteEl.textContent = `The lead writes ${PLAN}; each row becomes one worker on ${modelLabel(pickedWorkerModel())}.`;
-}
-
-workerSel.addEventListener('change', syncWorkerDeps);
-
-let openCtx = null; // { workspaceId, workspaceName }
-
-export function open(next) {
-  openCtx = next;
-  roles = next.roles || [];
-  const defaultModel = localStorage.getItem('swarmeye.defaultModel') || 'default';
-  fillModels(leadSel, localStorage.getItem('swarmeye.orchLead') || defaultModel);
-  fillModels(workerSel, localStorage.getItem('swarmeye.orchWorker') || defaultModel);
-  syncWorkerDeps();
-  metaEl.textContent = `${next.workspaceName} · one agent plans and delegates, its workers run on the board`;
-  launchBtn.disabled = false;
-  launchBtn.textContent = 'Launch lead';
-  pop.hidden = false;
-  Resizable.place(box, SIZE_KEY);
-  inputEl.focus();
-}
-
-export function close() {
-  if (!pop.hidden) Resizable.remember(box, SIZE_KEY);
-  pop.hidden = true;
-  openCtx = null;
-}
-
-export const popEl = pop; // app.js's ESCAPABLE list
-
-closeBtn.addEventListener('click', close);
-pop.addEventListener('click', (e) => { if (e.target === pop) close(); });
-inputEl.addEventListener('keydown', (e) => {
-  // keys typed here must not reach app.js's document-level shortcuts — Escape
-  // is left alone so it still closes the card
-  if (e.key !== 'Escape') e.stopPropagation();
-  if (e.key === 'Enter' && modHeld(e)) doLaunch();
-});
-launchBtn.addEventListener('click', doLaunch);
-
-/* ── the brief ────────────────────────────────────────────────────────── */
-
-/* One paragraph, deliberately: it is typed into the lead's input box as a
- * single write, and a bare harness (clean, opencode, pi) submits at the first
- * newline — a multi-line brief would arrive as a dozen separate prompts there.
- *
- * Everything in it is paid for on every turn of the lead's life, so it says
- * only what the lead cannot work out: the file, the shape, the caps, and the
- * one rule that keeps parallel workers from colliding. */
-function composeBrief(request, workerModel) {
-  const roleKeys = roles.map((r) => r.key).join(', ') || 'none configured';
-  return [
-    'You are the lead agent for this job: you plan and delegate, the workers write the code.',
-    `To delegate, write ${PLAN} in this workspace — a JSON array of objects with the keys text and role —`,
-    `and SwarmEye consumes that file and starts one worker agent per element on ${modelLabel(workerModel)}.`,
-    'Write the file again whenever you want another wave.',
-    `Rules: at most ${MAX_ROWS} elements per wave and ${MAX_WORKERS} workers for the whole job, and prefer fewer, larger ones because each element costs a whole agent;`,
-    'each text must stand alone, because its worker sees that text and nothing else — not this brief, not the other elements;',
-    'the workers run in parallel in this one working copy, so never give two of them the same file;',
-    `role is one of ${roleKeys}, or an empty string for a plain agent.`,
-    'Each worker is reported back to you here as it finishes, with the last thing it said — check its work, then queue the next wave or say the job is done.',
-    'The job:',
-    request,
-  ].join(' ');
-}
-
-async function doLaunch() {
-  const request = inputEl.value.trim();
-  if (!request || !openCtx) return;
-  const workspaceId = openCtx.workspaceId;
-  const workerModel = pickedWorkerModel();
-  const leadModel = leadSel.value;
-  localStorage.setItem('swarmeye.orchLead', leadModel);
-  localStorage.setItem('swarmeye.orchWorker', workerSel.value);
-  if (OpenRouterUI.canPickHarness(workerModel)) OpenRouterUI.setHarnessPrefix(harnessSel.value);
-  launchBtn.disabled = true;
-  launchBtn.textContent = 'launching…';
-  // the lead is a task like any other, so it launches through the same path a
-  // "start now" card does — and keeps its pane afterwards, which is the whole
-  // point of a lead: it stays live to review what the workers did
-  const task = await createTask({
-    text: composeBrief(request, workerModel),
-    workspaceId,
-    mode: 'now',
-    startMode: localStorage.getItem('swarmeye.defaultStartMode') || 'default',
-    model: leadModel === 'default' ? undefined : leadModel,
-    closeOnComplete: false,
-    priority: 'high',
-  });
-  if (!task || !task.paneId) {
-    launchBtn.disabled = false;
-    launchBtn.textContent = 'Launch lead';
-    metaEl.textContent = 'the lead agent could not start — the board kept the task';
-    return;
-  }
-  await register(task.paneId, { workspaceId, workerModel, taskId: task.id, workers: [] });
-  close();
+  return slugOf(model) || model;
 }
 
 /* ── leads ────────────────────────────────────────────────────────────── */
 
-async function register(sessionId, { workspaceId, workerModel, taskId, workers, crew, shown }) {
+export async function register(sessionId, { workspaceId, workerModel, workers, crew, shown }) {
   // One plan file per workspace, so one lead at a time may own it — two of them
   // watching the same `.swarmeye/plan.json` is a race, and the wave lands in
   // whichever crew won it (seen for real: a leftover lead swallowed the wave a
@@ -293,13 +101,13 @@ async function register(sessionId, { workspaceId, workerModel, taskId, workers, 
   leads.set(sessionId, {
     workspaceId,
     workerModel,
-    taskId,
-    workers: new Set(workers || []),
-    // every worker task this lead ever queued, in the order it queued them, as
-    // {taskId, sessionId} — `workers` drains as they finish, this doesn't,
-    // because a finished worker keeps its entry in the dropdown so its output
-    // stays reviewable
-    crew: (crew || []).map((c) => (typeof c === 'string' ? { taskId: c } : c)),
+    // a reload keeps only the workers whose panes came back (restore() runs
+    // after the reattach loop)
+    workers: new Set((workers || []).filter((id) => ctx.state.panes.has(id))),
+    // every worker this lead ever started, in order, as {sessionId, text} —
+    // `workers` drains as they finish, this doesn't, because a finished worker
+    // that kept its pane stays in the dropdown so its output is reviewable
+    crew: (crew || []).filter((c) => c && c.sessionId),
     shown: shown || sessionId, // which member owns the lead's one grid slot
     pending: 0, // finished workers whose report is still waiting for a summary
     queue: [],
@@ -308,7 +116,7 @@ async function register(sessionId, { workspaceId, workerModel, taskId, workers, 
   save();
   const res = await window.swarm.watchPlan(sessionId, workspaceId);
   if (!res || !res.ok) {
-    ctx.toast('could not watch the lead’s plan file — its workers won’t start');
+    ctx.toast('could not watch the lead’s plan file — its workers won’t start', { error: true });
     leads.delete(sessionId);
     save();
     return;
@@ -349,8 +157,10 @@ export function restore() {
 
 /* ── the wave ─────────────────────────────────────────────────────────── */
 
-/* One plan file, consumed by main. Every row becomes an ordinary 'auto' task
- * on the worker model, so the scheduler decides when each actually starts. */
+/* One plan file, consumed by main. Every row starts a worker on the worker
+ * model right away. There is no queue: once main refuses at the agent cap, the
+ * rest of the wave is reported back unstarted and the lead can write it again
+ * once workers have finished. */
 async function onPlan({ sessionId, items, reason }) {
   const lead = leads.get(sessionId);
   if (!lead) return; // a wave from a lead we no longer track
@@ -361,7 +171,7 @@ async function onPlan({ sessionId, items, reason }) {
   // A lead can decide its workers achieved nothing and delegate the same job
   // again — on 2026-08-13 one did it three times over, because the reports it
   // was reading were the workers' skill preamble rather than their result. The
-  // report is fixed (main/hooks.js settleSummary); this is the backstop, and it
+  // report is fixed (main/hooks/usage.js settleSummary); this is the backstop, and it
   // is a refusal the lead is told about rather than a silent drop.
   const left = Math.max(0, MAX_WORKERS - lead.crew.length);
   if (!left) {
@@ -370,31 +180,27 @@ async function onPlan({ sessionId, items, reason }) {
       + ' — finish it with what they produced, or tell me what is still missing rather than starting more');
     return;
   }
-  const startMode = localStorage.getItem('swarmeye.defaultStartMode') || 'default';
-  let queued = 0;
-  for (const row of items.slice(0, left)) {
-    const task = await createTask({
-      text: row.text,
-      workspaceId: lead.workspaceId,
-      mode: 'auto',
-      startMode,
-      model: lead.workerModel === 'default' ? undefined : lead.workerModel,
-      role: row.role || '',
-      priority: 'medium',
-    });
-    if (!task) continue;
-    lead.workers.add(task.id);
-    lead.crew.push({ taskId: task.id, sessionId: task.paneId || null });
-    queued++;
+  const rows = items.slice(0, left);
+  let started = 0;
+  let refusal = '';
+  for (const row of rows) {
+    const out = await startPrompted({ text: row.text, workspaceId: lead.workspaceId, model: lead.workerModel, role: row.role });
+    if (!out.pane) { refusal = out.reason; break; } // the cap refuses every row after this one too
+    lead.workers.add(out.pane.session.id);
+    lead.crew.push({ sessionId: out.pane.session.id, text: row.text });
+    started++;
   }
   save();
-  ctx.syncGrid(); // the new workers are in the switcher before any of them starts
+  ctx.syncGrid(); // the new workers share the lead's cell from the start
   const name = paneName(sessionId);
-  ctx.toast(queued
-    ? `${name} queued ${queued} worker task${queued > 1 ? 's' : ''}`
-    : `${name} wrote a plan with nothing startable in it`);
-  if (!queued) report(sessionId, 'none of the rows in that plan could be started — every element needs a text field');
-  else if (items.length > left) {
+  ctx.toast(started
+    ? `${name} started ${started} worker${started > 1 ? 's' : ''}`
+    : `${name} wrote a plan nothing could be started from`, { error: !started });
+  if (refusal) {
+    const why = refusal === 'cap' ? 'the agent limit is reached' : launchRefusal(refusal) || refusal;
+    report(sessionId, `${rows.length - started} of those ${rows.length} rows were not started — ${why};`
+      + ' write the plan again with them once some workers have finished');
+  } else if (items.length > left) {
     report(sessionId, `only the first ${left} of those ${items.length} rows were started`
       + ` — this job's limit is ${MAX_WORKERS} workers in total`);
   }
@@ -405,52 +211,59 @@ function paneName(sessionId) {
   return pane ? pane.session.agentName : 'the lead';
 }
 
-/* A worker finished. Called from app.js at the one place a task completes;
- * anything that isn't a tracked worker falls straight through. */
-export function onWorkerDone(task) {
+const quote = (text) => {
+  const t = String(text || '');
+  return t.slice(0, QUOTE_TEXT) + (t.length > QUOTE_TEXT ? '…' : '');
+};
+
+/* A pane's prompt turn ended (pane/lifecycle.js, on a Stop that is not a
+ * startup injection's). Returns whether it was a worker — the caller then
+ * closes it; anything else falls straight through. */
+export function onWorkerDone(pane) {
+  const id = pane.session.id;
   for (const [sessionId, lead] of leads) {
-    if (!lead.workers.has(task.id)) continue;
-    lead.workers.delete(task.id);
+    if (!lead.workers.has(id)) continue;
+    lead.workers.delete(id);
     // a worker whose summary is still being waited for has left `workers` but
     // has not been reported yet — without counting those, two workers ending
     // together are each told they were the last one
     lead.pending++;
     save();
-    waitForSummary(task).then((summary) => {
+    const member = lead.crew.find((m) => m.sessionId === id);
+    const log = pane.getBufferText(); // read now: the caller closes the pane next
+    waitForSummary(id).then((summary) => {
       lead.pending--;
-      const quoted = task.text.slice(0, QUOTE_TEXT) + (task.text.length > QUOTE_TEXT ? '…' : '');
-      const outcome = summary || lastSaid(task.sessionLog) || 'finished, and said nothing at the end';
-      report(sessionId, `worker finished — "${quoted}" — ${outcome.slice(0, QUOTE_SUMMARY)}`
+      const outcome = summary || lastSaid(log) || 'finished, and said nothing at the end';
+      report(sessionId, `worker finished — "${quote(member && member.text)}" — ${outcome.slice(0, QUOTE_SUMMARY)}`
         + (lead.workers.size || lead.pending ? '' : ' (that was the last one still running)'));
     });
-    return;
+    return true;
   }
+  return false;
 }
 
-/* A worker the scheduler gave up on (its agent died on every attempt — see
- * noteStartFailure). Its card stays on the board, but the lead is waiting for a
- * report that will never come, so it is told instead of left hanging. */
-export function onWorkerGaveUp(task) {
+/* A worker's agent exited before its turn ended. Nothing restarts it, and the
+ * lead is waiting for a report that would never come — so it is told. */
+function onWorkerExit(id, exitCode) {
   for (const [sessionId, lead] of leads) {
-    if (!lead.workers.has(task.id)) continue;
-    lead.workers.delete(task.id);
+    if (!lead.workers.has(id)) continue;
+    lead.workers.delete(id);
     save();
-    const quoted = task.text.slice(0, QUOTE_TEXT) + (task.text.length > QUOTE_TEXT ? '…' : '');
-    report(sessionId, `worker never started — "${quoted}" — its agent exited immediately every time,`
-      + ' so nothing was done for it; the task is still on the board'
+    const member = lead.crew.find((m) => m.sessionId === id);
+    report(sessionId, `worker exited (${exitCode}) before finishing — "${quote(member && member.text)}" — nothing was reported for it`
       + (lead.workers.size || lead.pending ? '' : ' (nothing of yours is running now)'));
     return;
   }
 }
 
-/* The closing summary is read out of the transcript, and a worker that closes
- * on completion is usually killed before that read lands — so the last thing
+/* The closing summary is read out of the transcript, and a worker is closed
+ * the moment it finishes, usually before that read lands — so the last thing
  * it printed stands in. Claude Code marks its own text with ●/⏺ and wraps the
  * rest of the block in two-space continuations, which is the same shape the
  * transcript colouring keys on. A bare harness prints no marker
  * and simply has no fallback. */
-function lastSaid(sessionLog) {
-  const lines = String(sessionLog || '').split('\n');
+function lastSaid(log) {
+  const lines = String(log || '').split('\n');
   let at = -1;
   for (let i = lines.length - 1; i >= 0; i--) if (/^[●⏺]\s/.test(lines[i])) { at = i; break; }
   if (at === -1) return '';
@@ -460,13 +273,16 @@ function lastSaid(sessionLog) {
 }
 
 /* The closing summary is read from the transcript a beat after the Stop that
- * completed the task, and filed on the task by the scheduler — so the report
- * waits a little for it rather than always saying "no summary". */
-function waitForSummary(task) {
+ * ended the worker's turn, and arrives as a settled hook event (main/hooks/usage.js
+ * settleSummary) — so the report waits a little for it rather than always
+ * saying "no summary". */
+function waitForSummary(id) {
+  summaries.set(id, '');
   return new Promise((resolve) => {
     let waited = 0;
     const tick = () => {
-      if (task.summary || waited >= SUMMARY_WAIT_MS) { resolve(task.summary || ''); return; }
+      const summary = summaries.get(id);
+      if (summary || waited >= SUMMARY_WAIT_MS) { summaries.delete(id); resolve(summary || ''); return; }
       waited += SUMMARY_POLL_MS;
       setTimeout(tick, SUMMARY_POLL_MS);
     };
@@ -474,8 +290,8 @@ function waitForSummary(task) {
   });
 }
 
-/* Reports are typed into the lead the same way the board delivers a task
- * prompt — through ptys.write, never a command line. Two rules matter: never
+/* Reports are typed into the lead the same way inject.js types a prompt —
+ * through ptys.write, never a command line. Two rules matter: never
  * while the lead is mid-turn (the text would land in a box it is about to
  * clear), and never one message per worker when three finished together. */
 function report(sessionId, line) {
@@ -496,7 +312,7 @@ async function flush(sessionId) {
       if (pane.working) { await sleep(IDLE_POLL_MS); continue; }
       const text = '[SwarmEye] ' + lead.queue.splice(0).join(' [SwarmEye] ');
       window.swarm.writeSession(sessionId, text);
-      await sleep(TASK_SUBMIT_DELAY_MS);
+      await sleep(SUBMIT_DELAY_MS);
       window.swarm.writeSession(sessionId, '\r');
       await sleep(AFTER_SEND_MS);
     }
@@ -509,27 +325,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /* ── the crew: one grid slot for a lead and its workers ───────────────── */
 
-/* A lead and everything it queued share a single cell. The other members are
- * running the whole time — they are simply not mounted, exactly as the panes of
- * an unselected workspace aren't — and a select in the header of whichever one
- * is showing swaps between them. Nothing else changes: the agent cap and the
- * board still see every worker.
- *
- * A queued task only has a pane once the scheduler actually starts it, so the
- * pane is looked up from the board — but only once: app.js clears paneId again
- * on an agent that exits mid-task, and a worker that has been and gone must
- * keep its place in the list. From then on the pane itself is the membership,
- * and the entry lasts until someone clicks ✕ on it. */
+/* A lead and every worker it started share a single cell. The other members
+ * are running the whole time — they are simply not mounted, exactly as the
+ * panes of an unselected workspace aren't — and a select in the header of
+ * whichever one is showing swaps between them. Nothing else changes: the agent
+ * cap still sees every worker. A member lasts until its pane is gone. */
 function crewOf(lead) {
-  const ids = [];
-  for (const member of lead.crew) {
-    if (!member.sessionId) {
-      const task = ctx.state.tasks.find((t) => t.id === member.taskId);
-      if (task && task.paneId) { member.sessionId = task.paneId; save(); }
-    }
-    if (member.sessionId && ctx.state.panes.has(member.sessionId)) ids.push(member.sessionId);
-  }
-  return ids;
+  return lead.crew.map((m) => m.sessionId).filter((id) => ctx.state.panes.has(id));
 }
 
 function membersOf(leadId, lead) {
@@ -538,33 +340,11 @@ function membersOf(leadId, lead) {
   return members;
 }
 
-/* What the switcher lists: the lead, then every worker it has ever queued —
- * including the ones with no pane. A worker has none until the scheduler
- * actually starts it (and may lose it again), and a dropdown that only listed
- * the mounted ones was empty at exactly the moment the lead had just delegated,
- * which read as "the feature isn't there". Those rows are disabled and say what
- * the task is doing instead. A row whose task has been deleted — or finished,
- * since a worker whose pane has gone has nothing left to look at — is dropped. */
+/* What the switcher lists: the lead, then every worker that still has a pane. */
 function crewRows(leadId, lead) {
-  const rows = [{ id: leadId, label: memberLabel(leadId, true), live: true }];
-  for (const member of lead.crew) {
-    if (member.sessionId && ctx.state.panes.has(member.sessionId)) {
-      rows.push({ id: member.sessionId, label: memberLabel(member.sessionId, false), live: true });
-      continue;
-    }
-    const task = ctx.state.tasks.find((t) => t.id === member.taskId);
-    if (!task || task.status === 'completed') continue; // finished and its pane closed: nothing left to look at
-    const state = task.status === 'pending' ? 'queued'
-      : task.status === 'active' ? 'starting' : task.status;
-    rows.push({ id: member.taskId, label: `${short(task.text)} · ${state}`, live: false });
-  }
-  return rows;
+  return [{ id: leadId, label: memberLabel(leadId, true) },
+    ...crewOf(lead).map((id) => ({ id, label: memberLabel(id, false) }))];
 }
-
-const short = (text) => {
-  const one = String(text || '').replace(/\s+/g, ' ').trim();
-  return one.length > 28 ? one.slice(0, 27) + '…' : one;
-};
 
 /* Is this pane one of a lead's workers? A worker's turns are the lead's
  * business, not the user's: it is started by an agent rather than by a person,
@@ -576,9 +356,7 @@ export function isCrewWorker(sessionId) {
   if (!leads.size) return false; // the common case: no lead anywhere
   for (const [leadId, lead] of leads) {
     if (sessionId === leadId) return false; // a lead notifies like any agent
-    // crewOf, not lead.crew: a worker's pane id is filled in from its task the
-    // first time anything asks, and its first notification can be that moment
-    if (crewOf(lead).includes(sessionId)) return true;
+    if (lead.crew.some((m) => m.sessionId === sessionId)) return true;
   }
   return false;
 }
@@ -625,8 +403,7 @@ export function paintCrew() {
       sel.dataset.tip = 'This lead and its workers share this slot — pick which one to look at';
       sel.addEventListener('change', () => {
         const live = leads.get(leadId);
-        // a disabled row can't be picked with the mouse, but the keyboard walks
-        // onto one — it must not be adopted as the member on screen
+        // a member closed since the options were built must not be adopted
         if (!live || !ctx.state.panes.has(sel.value)) { sel.value = live ? live.shown : sel.value; return; }
         live.shown = sel.value;
         save();
@@ -636,7 +413,7 @@ export function paintCrew() {
       sel.addEventListener('keydown', (e) => { if (e.key !== 'Escape') e.stopPropagation(); });
       lead.tabs = sel;
     }
-    const sig = rows.map((r) => r.label + (r.live ? '' : '!')).join('|') + '>' + lead.shown;
+    const sig = rows.map((r) => r.label).join('|') + '>' + lead.shown;
     if (sig !== lead.sig) {
       lead.sig = sig;
       lead.tabs.textContent = '';
@@ -644,17 +421,16 @@ export function paintCrew() {
         const opt = document.createElement('option');
         opt.value = row.id;
         opt.textContent = row.label;
-        opt.disabled = !row.live; // nothing to show for a worker with no pane
         lead.tabs.appendChild(opt);
       }
       lead.tabs.value = lead.shown;
     }
-    // at the head of the header, right after the status dot: the switcher is
+    // at the head of the header, right after the avatar: the switcher is
     // how a lead's workers are reached at all, so it sits where the eye lands
     // rather than at the end of the chip row
     const header = pane.el.querySelector('.pane-header');
     if (header && lead.tabs.parentNode !== header) {
-      header.insertBefore(lead.tabs, header.querySelector('.pane-task') || header.querySelector('.pane-title'));
+      header.insertBefore(lead.tabs, header.querySelector('.pane-name'));
     }
   }
 }
@@ -675,14 +451,14 @@ function attachChip(sessionId) {
     chip.addEventListener('click', () => {
       // the Claude tiers ride in as `extra` so one menu covers both providers,
       // exactly as the pane's own model chip does it
-      const tiers = MODELS.filter(([v]) => v !== 'default' && !OpenRouterUI.isOpenRouter(v));
-      OpenRouterUI.openModelMenu(chip, (model) => {
+      const tiers = MODELS.filter(([v]) => v !== 'default' && !isBare(v));
+      openModelMenu(chip, (model) => {
         const live = leads.get(sessionId);
         if (!live) return;
         live.workerModel = model;
         save();
         attachChip(sessionId);
-        ctx.toast('workers queued from now on run on ' + modelLabel(model));
+        ctx.toast('workers started from now on run on ' + modelLabel(model));
       }, { extra: tiers });
     });
     header.appendChild(chip);
@@ -696,7 +472,15 @@ function attachChip(sessionId) {
 export function init(next) {
   ctx = next;
   window.swarm.onOrchestratorPlan(onPlan);
-  // a lead's pane going away ends its watch — no app.js line needed, the exit
-  // event is already broadcast to every subscriber
-  window.swarm.onSessionExit(({ id, detached }) => { if (!detached) forget(id); });
+  // a lead's pane going away ends its watch, a worker's is reported to its
+  // lead — no app.js line needed, the exit event reaches every subscriber
+  window.swarm.onSessionExit(({ id, detached, exitCode }) => {
+    if (detached) return;
+    forget(id);
+    onWorkerExit(id, exitCode);
+  });
+  // only a settled read carries this turn's text (main/hooks/usage.js settleSummary)
+  window.swarm.onSessionState(({ id, summary, settled }) => {
+    if (summary && settled && summaries.has(id)) summaries.set(id, summary);
+  });
 }

@@ -8,7 +8,7 @@ import time
 SKIP = {"host", "connection", "keep-alive", "proxy-connection", "transfer-encoding", "te", "trailer", "upgrade"}
 ORIGIN = urlparse(sys.argv[1])
 PORT = int(sys.argv[2])
-# sys.argv[3] is the script version — read by main/lanproxy.js off `ps`, not here
+# sys.argv[3] is the script version — read by main/upstreams/lanproxy.js off `ps`, not here
 
 
 class Relay(BaseHTTPRequestHandler):

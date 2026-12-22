@@ -163,15 +163,30 @@ function inherit(oldId, newId) {
   return wt;
 }
 
+const landing = new Map(); // repo -> the last retire queued on it
+
+/* One at a time per repo: two merges into the same checkout block each other. */
+function retire(sessionId, debugLog = () => {}) {
+  const wt = get(sessionId);
+  if (!wt) return Promise.resolve(null);
+  const run = (landing.get(wt.repo) || Promise.resolve()).then(() => land(sessionId, debugLog));
+  landing.set(wt.repo, run.catch(() => {})); // a failure must not stop the next one
+  return run;
+}
+
 /* Land the agent's work and take the tree away.
  *
  * Four outcomes, and every one of them is reported rather than assumed:
- *  - `empty`  — the agent changed nothing; tree and branch are removed.
+ *  - `empty`  — the agent changed nothing; tree and branch are removed. Only
+ *               a count git actually answered with 0 says so: a commit that was
+ *               refused, a base branch that is gone, or commits on a
+ *               detached HEAD are `kept`.
  *  - `merged` — its commits are on the base branch; tree and branch removed.
  *  - `kept`   — the merge could not be made safely, so the branch stays and
  *               the caller says its name. Reasons: the workspace has moved to
- *               another branch since the agent started, or the merge itself
- *               refused (a conflict, or local edits in the way).
+ *               another branch since the agent started, the user has a merge of
+ *               their own open there, or the merge itself refused (a conflict,
+ *               or local edits in the way).
  *  - `gone`   — nothing left to retire.
  *
  * A merge is never forced and a conflict is never resolved here: `merge
@@ -179,7 +194,7 @@ function inherit(oldId, newId) {
  * the user. Nothing is deleted while it still holds work — `branch -d` (not
  * -D) is what removes the branch after a merge, and it refuses anything
  * unmerged. */
-async function retire(sessionId, debugLog = () => {}) {
+async function land(sessionId, debugLog) {
   const wt = get(sessionId);
   if (!wt) return null;
   forget(sessionId);
@@ -188,19 +203,29 @@ async function retire(sessionId, debugLog = () => {}) {
     + 'if [ ! -d "$w" ]; then git -C "$p" worktree prune >/dev/null 2>&1; printf gone; exit 0; fi; '
     // whatever the agent left uncommitted is its work too — commit it before
     // measuring, or a stopped agent's edits would read as "changed nothing"
-    + `if [ -n "$(git -C "$w" status --porcelain -- .${wt.carriedModules ? " ':(exclude)node_modules'" : ''} 2>/dev/null)" ]; then `
+    + `st=$(git -C "$w" status --porcelain -- .${wt.carriedModules ? " ':(exclude)node_modules'" : ''} 2>/dev/null) || { printf 'kept\\tcommit'; exit 0; }; `
+    + 'if [ -n "$st" ]; then '
     + 'if [ -n "$(git -C "$w" config user.email)" ]; then I=""; else I="' + IDENT + '"; fi; '
-    // `.` plus the carried symlink excluded, never a bare `add -A`: the link
-    // to the workspace's node_modules is untracked *and* unignored (see CARRY)
-    // and would otherwise be committed into the user's history
-    + `git -C "$w" add -A -- .${wt.carriedModules ? " ':(exclude)node_modules'" : ''} >/dev/null 2>&1; `
-    + `git -C "$w" $I commit -q -m ${shQuote('SwarmEye: ' + wt.branch)} >/dev/null 2>&1; fi; `
-    + `ahead=$(git -C "$p" rev-list --count ${shQuote(wt.base)}..${br} 2>/dev/null); `
-    + 'if [ "$ahead" = 0 ] || [ -z "$ahead" ]; then '
+    // the carried symlink is unstaged again, never committed: the link to the
+    // workspace's node_modules can be untracked *and* unignored (see CARRY).
+    // Not an exclude pathspec: with a `node_modules` ignore rule (no slash)
+    // `add` exits 1 over it, which would read as a commit that was refused
+    + `git -C "$w" add -A -- . >/dev/null 2>&1 `
+    + (wt.carriedModules ? '&& git -C "$w" reset -q -- node_modules >/dev/null 2>&1 ' : '')
+    + `&& git -C "$w" $I commit -q -m ${shQuote('SwarmEye: ' + wt.branch)} >/dev/null 2>&1 `
+    + `|| { printf 'kept\\tcommit'; exit 0; }; fi; `
+    // commits made on a detached HEAD are on no branch: the tree is all that
+    // holds them, and `ahead` below would not see them
+    + 'loose=$(git -C "$w" rev-list -1 HEAD --not --branches --tags --remotes 2>/dev/null) && [ -z "$loose" ] '
+    + "|| { printf 'kept\\tdetached'; exit 0; }; "
+    + `ahead=$(git -C "$p" rev-list --count ${shQuote(wt.base)}..${br} 2>/dev/null) || { printf 'kept\\tbase'; exit 0; }; `
+    + 'if [ "$ahead" = 0 ]; then '
     + 'git -C "$p" worktree remove --force "$w" >/dev/null 2>&1; '
     + `git -C "$p" branch -D ${br} >/dev/null 2>&1; printf empty; exit 0; fi; `
     + 'cur=$(git -C "$p" rev-parse --abbrev-ref HEAD 2>/dev/null); '
     + `if [ "$cur" != ${shQuote(wt.base)} ]; then printf 'kept\\tmoved'; exit 0; fi; `
+    // the user's own open merge: ours would fail, and --abort would undo theirs
+    + `if git -C "$p" rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; then printf 'kept\\tmerging'; exit 0; fi; `
     + `if git -C "$p" merge --no-ff -m ${shQuote('SwarmEye: merge ' + wt.branch)} ${br} >/dev/null 2>&1; then `
     + 'git -C "$p" worktree remove --force "$w" >/dev/null 2>&1; '
     + `git -C "$p" branch -d ${br} >/dev/null 2>&1; printf 'merged\\t%s' "$ahead"; `

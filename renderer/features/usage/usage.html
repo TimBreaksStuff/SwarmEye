@@ -1,0 +1,80 @@
+<!-- renderer/features/usage/usage.html — the rail's usage sections:
+     Anthropic's two windows (mini bars in the collapsed rail, labelled bars
+     and gauges in the expanded one), OpenRouter's spend and credits, and
+     Grok's period spend. Drawn by usage-view.js; styled in
+     features/rail/rail-usage.css and leftbar-flat.css, whose cascade they share. -->
+<template data-mount="rail-usage">
+    <!-- one card pinned to the foot of the sidebar; each provider block is a
+         head and its rows inside it -->
+    <section id="usage-card" aria-label="Usage">
+      <div class="u-title" id="usage-title"><span>Anthropic usage</span></div>
+      <div id="usage" data-tip="Claude usage — click to refresh">
+        <div class="u-row" id="u-5h">
+          <div class="u-head"><span class="u-label">Session</span><span class="u-pct" id="usage-5h-pct"></span><span class="u-in" id="usage-5h-in"></span></div>
+          <span class="u-track" id="usage-5h"><span class="u-fill"></span></span>
+        </div>
+        <div class="u-row" id="u-7d">
+          <div class="u-head"><span class="u-label">Weekly</span><span class="u-pct" id="usage-7d-pct"></span><span class="u-in" id="usage-7d-in"></span></div>
+          <span class="u-track" id="usage-7d"><span class="u-fill"></span></span>
+        </div>
+      </div>
+      <!-- both hidden until an OpenRouter key is saved (topbar.js) -->
+      <div class="u-title" id="or-usage-title" hidden><span>OpenRouter usage</span></div>
+      <div id="usage-or" hidden>
+        <!-- today is a plain figure: a share of the credits bought says nothing -->
+        <div class="u-row" id="u-or-today">
+          <div class="u-head"><span class="u-label">Today</span><span class="u-in" id="usage-or-today-in"></span></div>
+        </div>
+        <div class="u-row" id="u-or-credits">
+          <div class="u-head"><span class="u-label">Credits</span><span class="u-pct" id="usage-or-credits-pct"></span><span class="u-in" id="usage-or-credits-in"></span></div>
+          <span class="u-track" id="usage-or-credits"><span class="u-fill"></span></span>
+        </div>
+      </div>
+      <!-- The rail's Grok section — the third provider block, under Anthropic and
+           OpenRouter. Hidden until a Grok catalog exists (Options → Connect), the
+           way the OpenRouter block waits for a key.
+      
+           It carries no percentage bar on purpose: x.ai reports no allowance figure
+           for a subscription, so there is nothing to fill one with. What it shows is
+           the usage period x.ai does report, the spend Grok itself recorded inside
+           it, and — only for an account that has one — the on-demand cap, which is
+           the one number here a bar can honestly be drawn against. -->
+      <div class="u-title" id="grok-usage-title" hidden><span>Grok usage</span></div>
+      <div id="usage-grok" hidden>
+        <div class="u-row" id="u-grok-period">
+          <div class="u-head"><span class="u-label" id="usage-grok-period-label">Period</span><span class="u-pct" id="usage-grok-period-pct"></span><span class="u-in" id="usage-grok-period-in"></span></div>
+        </div>
+        <div class="u-row" id="u-grok-today">
+          <div class="u-head"><span class="u-label">Today</span><span class="u-in" id="usage-grok-today-in"></span></div>
+        </div>
+        <div class="u-row" id="u-grok-ondemand" hidden>
+          <div class="u-head"><span class="u-label">On-demand</span><span class="u-pct" id="usage-grok-ondemand-pct"></span><span class="u-in" id="usage-grok-ondemand-in"></span></div>
+          <span class="u-track" id="usage-grok-ondemand"><span class="u-fill"></span></span>
+        </div>
+      </div>
+      <div id="usage-gauges">
+        <div class="gauge-box">
+          <div class="gauge" id="gauge-5h">
+            <svg width="78" height="78" viewBox="0 0 78 78">
+              <circle class="gauge-track" cx="39" cy="39" r="32" fill="none" stroke-width="6"/>
+              <circle class="gauge-fill" cx="39" cy="39" r="32" fill="none" stroke-width="6" stroke-linecap="round" stroke-dasharray="201" stroke-dashoffset="201"/>
+            </svg>
+            <div class="gauge-pct">—</div>
+          </div>
+          <div class="gauge-label">Session</div>
+          <div class="gauge-sub" id="gauge-5h-sub"></div>
+        </div>
+        <div class="gauge-box">
+          <div class="gauge gauge-amber" id="gauge-7d">
+            <svg width="78" height="78" viewBox="0 0 78 78">
+              <circle class="gauge-track" cx="39" cy="39" r="32" fill="none" stroke-width="6"/>
+              <circle class="gauge-fill" cx="39" cy="39" r="32" fill="none" stroke-width="6" stroke-linecap="round" stroke-dasharray="201" stroke-dashoffset="201"/>
+            </svg>
+            <div class="gauge-pct">—</div>
+          </div>
+          <div class="gauge-label">Weekly</div>
+          <div class="gauge-sub" id="gauge-7d-sub"></div>
+        </div>
+      </div>
+    </section>
+</template>

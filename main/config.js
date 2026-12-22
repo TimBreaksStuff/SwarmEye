@@ -2,6 +2,8 @@ const { app, safeStorage } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { appendLog } = require('./log');
+const { readJsonState } = require('./jsonstate');
+const wscolors = require('./wscolors');
 
 const FILE = () => path.join(app.getPath('userData'), 'config.json');
 
@@ -18,7 +20,7 @@ const ENC = 'enc:v1:';
 // it — is what drops it.
 const undecryptable = {};
 // key -> [plaintext, ciphertext] of the last encryption, so the save on every
-// window drag and task edit is not a Keychain round trip per credential
+// window drag and session save is not a Keychain round trip per credential
 const sealed = {};
 
 // true when a credential was still in plaintext — load() then saves once, so
@@ -65,8 +67,6 @@ function encryptSecrets(cfg) {
   return out;
 }
 
-const DEFAULT_TASK_CATEGORIES = ['maintenance', 'bugfix', 'features'];
-
 const DEFAULTS = {
   workspaces: [],
   archivedWorkspaces: [],
@@ -74,15 +74,11 @@ const DEFAULTS = {
   windowBounds: null,
   maxAgents: 10,
   sessions: {},
-  usage: {}, // pre-1.45.1 cost/context totals; hooks.js reads these once and writes usage.json from then on
-  tasks: [],
-  // archivedTasks moved to archive.json (loadArchive below); the key may still
-  // exist in an older config.json and is migrated out on first read
+  usage: {}, // pre-1.45.1 cost/context totals; hooks/ reads these once and writes usage.json from then on
   // skills moved to skills.json and openrouterCatalog to openrouter-catalog.json
   // (loadSkills/loadCatalog below) — same reason, same one-time migration
   localActiveSkills: [], // ids of filesystem-discovered skills marked auto-invoke (see skills.js)
   localOrSkills: [], // ids of filesystem-discovered skills injected into clean OpenRouter agents
-  autoUsageLimit: 85,
   skipPermissions: false,
   // "Isolate agents in git worktrees" — one switch for every workspace
   worktrees: false,
@@ -90,14 +86,14 @@ const DEFAULTS = {
   // main/worktree.js. Kept out of `sessions` on purpose: a tree outlives the
   // session metadata, which is dropped the moment an agent exits.
   agentWorktrees: {},
-  openrouterKey: '', // never crosses IPC — see providers.js
-  // the user's own OpenAI-compatible endpoint (main/local.js). The URL does
+  openrouterKey: '', // never crosses IPC — see openrouter.js
+  // the user's own OpenAI-compatible endpoint (main/upstreams/local.js). The URL does
   // cross IPC — Options shows it — the key never does; its catalog has its
   // own file, like the OpenRouter one.
   localBaseUrl: '',
   localKey: '',
   localCtx: 0, // manual context window, for a server that reports none
-  // OpenAI's own API (main/openai.js) — billed per token to this key, which
+  // OpenAI's own API (main/upstreams/openai.js) — billed per token to this key, which
   // never crosses IPC. Its catalog has its own file like the other two.
   openaiKey: '',
   claudeTemplate: '', // path to the standard CLAUDE.md copied into each new workspace (main/template.js)
@@ -122,27 +118,16 @@ let cache = null;
 function load() {
   let migrateSecrets = false;
   if (cache) return cache;
-  try {
-    const raw = fs.readFileSync(FILE(), 'utf8');
-    cache = { ...DEFAULTS, ...JSON.parse(raw) };
-    migrateSecrets = decryptSecrets(cache);
-  } catch (err) {
-    // A corrupt config.json (partial write, disk error) must not be silently
-    // discarded — the next save() would overwrite it with empty defaults and
-    // destroy every workspace/task/session permanently. Preserve it for
-    // recovery, unless it simply doesn't exist yet (first run).
-    if (err.code !== 'ENOENT') {
-      try { fs.copyFileSync(FILE(), FILE() + '.corrupt'); } catch { /* best effort */ }
-    }
-    cache = { ...DEFAULTS };
-  }
+  // a corrupt config.json is kept as .corrupt and logged (main/jsonstate.js):
+  // the next save() would otherwise overwrite every workspace and session
+  cache = { ...DEFAULTS, ...readJsonState(FILE(), {}) };
+  migrateSecrets = decryptSecrets(cache);
   // backfill fields added after a workspace was first saved. Archived entries
   // get them too: re-adding a removed folder pushes the old record straight
   // back into cache.workspaces, without passing through the code that mints one
   for (const list of [cache.workspaces, cache.archivedWorkspaces || []]) {
-    list.forEach((ws) => {
-      if (!Array.isArray(ws.categories)) ws.categories = [...DEFAULT_TASK_CATEGORIES];
-    });
+    // the identity colour (main/wscolors.js), counted against the live list
+    wscolors.backfill(list, cache.workspaces);
   }
   hoistBlobs(cache); // cache is set first: hoisting save()s, and save() must not re-enter here
   if (migrateSecrets) save(cache);
@@ -156,6 +141,11 @@ function save(cfg) {
   // files from then on, and a resurrected key would be read as the newer copy
   delete cfg.skills;
   delete cfg.openrouterCatalog;
+  // the task board's, gone with it; archive.json and task-logs/ are left on
+  // disk untouched
+  delete cfg.tasks;
+  delete cfg.archivedTasks;
+  delete cfg.autoUsageLimit;
   writeJson(FILE(), encryptSecrets(cfg));
 }
 
@@ -171,9 +161,8 @@ function writeJson(file, value) {
 /* The two blobs that dwarfed everything else in config.json and change almost
  * never: the OpenRouter model catalog (~45KB) and the installed-skill registry
  * (~19KB). Left in config.json they were re-stringified and rewritten by every
- * unrelated save — a window drag, a session's metadata, a task edit — so a
- * 200-byte change cost a 68KB synchronous write on the main thread. Same split,
- * and the same one-time migration, as archive.json below. */
+ * unrelated save — a window drag, a session's metadata — so a
+ * 200-byte change cost a 68KB synchronous write on the main thread. */
 function sideBlob(fileName, empty) {
   const FILE_ = () => path.join(app.getPath('userData'), fileName);
   let blobCache;
@@ -182,7 +171,7 @@ function sideBlob(fileName, empty) {
     load() {
       if (loaded) return blobCache;
       load(); // whatever is still in config.json is hoisted out on that first read
-      try { blobCache = JSON.parse(fs.readFileSync(FILE_(), 'utf8')); } catch { blobCache = empty; }
+      blobCache = readJsonState(FILE_(), empty);
       loaded = true;
       return blobCache;
     },
@@ -241,39 +230,6 @@ const saveCursorCatalog = (cat) => cursorCatalogBlob.save(cat);
 const loadSkills = () => skillsBlob.load() || [];
 const saveSkills = (list) => skillsBlob.save(list);
 
-/* Archived tasks live in their own file: each can carry a ~300KB sessionLog
- * and the archive keeps 200 of them, which sized every config.json rewrite
- * (several a minute on a busy board, each a synchronous main-thread
- * stringify+write) by the archive instead of by the change being saved.
- * archive.json is written only when a task is archived or purged. */
-const ARCHIVE_FILE = () => path.join(app.getPath('userData'), 'archive.json');
-
-let archiveCache = null;
-
-function loadArchive() {
-  if (archiveCache) return archiveCache;
-  try {
-    const parsed = JSON.parse(fs.readFileSync(ARCHIVE_FILE(), 'utf8'));
-    archiveCache = Array.isArray(parsed) ? parsed : [];
-  } catch {
-    archiveCache = [];
-  }
-  // one-time migration out of the pre-split config.json key
-  const cfg = load();
-  if (Array.isArray(cfg.archivedTasks) && cfg.archivedTasks.length) {
-    archiveCache = cfg.archivedTasks.concat(archiveCache).slice(0, 200);
-    saveArchive(archiveCache);
-    delete cfg.archivedTasks;
-    save(cfg);
-  }
-  return archiveCache;
-}
-
-function saveArchive(list) {
-  archiveCache = list;
-  writeJson(ARCHIVE_FILE(), list);
-}
-
 /* Mutates the cache in place rather than replacing it: a caller that took a
  * load() reference, awaited something slow (skills.js clones a repo for up to
  * a minute) and then save()s it back must not write a snapshot that predates
@@ -285,7 +241,6 @@ function patch(partial) {
 
 module.exports = {
   load, save, patch,
-  loadArchive, saveArchive,
   loadCatalog, saveCatalog,
   loadLocalCatalog, saveLocalCatalog,
   loadOpenaiCatalog, saveOpenaiCatalog,
@@ -294,5 +249,4 @@ module.exports = {
   loadKiroCatalog, saveKiroCatalog,
   loadCursorCatalog, saveCursorCatalog,
   loadSkills, saveSkills,
-  DEFAULT_TASK_CATEGORIES,
 };

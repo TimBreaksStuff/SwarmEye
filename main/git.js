@@ -21,8 +21,9 @@ function wsScript(ws) {
    * timeout reports `unknown` rather than lying about a clean worktree.
    * `pipefail` (set once for the whole sweep) is what makes $? here the
    * *git* status and not head's. */
+  // --no-optional-locks: a poll must never hold index.lock while an agent commits
   const dirt = (dir) =>
-    `s=$($T git -C ${dir} status --porcelain 2>/dev/null | head -c1); rc=$?; ` +
+    `s=$($T git --no-optional-locks -C ${dir} status --porcelain 2>/dev/null | head -c1); rc=$?; ` +
     `if [ -n "$s" ]; then d=dirty; elif [ "$rc" = 0 ]; then d=clean; else d=unknown; fi; `;
   if (IS_WIN) {
     return `p=$(wslpath -a ${wp} 2>/dev/null); ` +

@@ -1,0 +1,128 @@
+/* ---- pane, part 2 of 6: the bottom usage panel (context, spend, burn).
+ * Consecutive with pane.css before it and pane-header.css after it; index.html
+ * links all six in order, so the cascade is the one the single sheet had. ---- */
+
+/* bottom panel: this agent's context fill, spend and burn (⌨ Options).
+   One row of pills — each capsule is one reading, grouped so the row can be
+   scanned in three stops rather than eleven. */
+.pane-usage {
+  flex: none;
+  /* the readings drop out by pane width, not window width — a pane in a 2x2
+     grid is half as wide as the window that holds it */
+  container-type: inline-size;
+  padding: 6px 8px 7px;
+  border-top: 1px solid var(--border);
+  background: color-mix(in srgb, var(--text) 2%, transparent);
+  font-family: var(--font-mono);
+  font-size: calc(var(--fs-sm) * var(--pane-chrome-text, 1));
+  color: var(--muted);
+  user-select: none;
+}
+
+/* one row, always: it used to wrap when the pane was too narrow, and that
+   second line cost every pane in the grid another row of terminal. Now the
+   quieter readings drop out by width (the container queries at the end of this
+   group) and what is left never wraps. */
+.pane-usage-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+/* the capsule itself — filled, pill-round, one reading per pill */
+.pane-usage-cap {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 4px 9px;
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+
+/* the hairline inside the spend pill, between what it cost, what the cache
+   saved and how fast it generates — one pill, up to three readings */
+.pane-usage-div {
+  width: 1px;
+  height: 11px;
+  flex: none;
+  background: color-mix(in srgb, var(--text) 18%, transparent);
+}
+
+.pane-usage-bar {
+  width: 74px;
+  height: 5px;
+  flex: none;
+  border-radius: var(--r-pill);
+  overflow: hidden;
+  background: color-mix(in srgb, var(--text) 16%, transparent);
+}
+
+.pane-usage-bar > i {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  box-shadow: none;
+  transition: width 0.3s ease;
+}
+
+/* past 100k tokens, or nearly full: the meter and its figures go red */
+.pane-usage.hot .pane-usage-bar > i { background: var(--err); box-shadow: none; }
+
+.pane-usage-ctx,
+.pane-usage-cost { color: var(--text2); }
+.pane-usage.hot .pane-usage-ctx { color: var(--err); }
+/* the cache share is the one reading that is good news when it is high */
+.pane-usage-cache { color: var(--ok); }
+/* generation speed — a local agent's only performance number, so it carries
+   the accent rather than sitting in the same grey as the spend beside it */
+.pane-usage-tps { color: var(--accent); }
+
+/* provider / effort / model: the only capsule drawn rather than filled, so the
+   row ends on an outline the way the design's does. It rides the right edge on
+   its own — the readings are the left half, what the agent runs on is the right */
+.pane-usage-right {
+  gap: 7px;
+  background: none;
+  border: 1px solid var(--border2);
+  padding: 3px 9px;
+  flex: none;
+  margin-left: auto;
+}
+
+/* narrow pane: the row still has to be one row, so the readings give way from
+   the quietest outwards rather than wrap. The context meter, the spend and the
+   model stay to the last — they are why the panel is on. */
+@container (max-width: 420px) {
+  .pane-usage-provider { display: none; }
+}
+@container (max-width: 340px) {
+  .pane-usage-cache,
+  .pane-usage-cost + .pane-usage-div { display: none; }
+}
+
+/* the model is the loudest thing in its pill; effort and provider frame it */
+.pane-usage-model {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text);
+  letter-spacing: 0;
+  cursor: pointer;
+}
+
+/* the reasoning effort is the quieter half of the pair */
+.pane-usage-effort {
+  color: var(--muted);
+  font-size: calc(var(--fs-xs) * var(--pane-chrome-text, 1));
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+

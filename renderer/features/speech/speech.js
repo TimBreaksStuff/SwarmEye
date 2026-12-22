@@ -122,8 +122,7 @@ export const Speech = (() => {
    * toasts. Only the interim flag and what to do with the text ever differed.
    *
    * opts: { interim, onStart, onResult, onEnd, onDouble }  — onStart runs
-   * just before the mic opens, for a caller that needs to snapshot state first (the
-   * task form remembers what was already typed); onEnd when it closes, however
+   * just before the mic opens, for a caller that needs to snapshot state first; onEnd when it closes, however
    * it closed. A caller that passes onDouble also gets double-click: the
    * single-click toggle is then held back by DOUBLE_CLICK_MS so a second click
    * can claim it instead (the pane's hands-free mode) — without that wait, the
@@ -153,8 +152,8 @@ export const Speech = (() => {
         onEnd: finish,
         onError: (err) => {
           finish();
-          if (err === 'not-allowed' || err === 'service-not-allowed') toast('microphone permission denied');
-          else if (err === 'not-installed') toast('dictation engine not installed — install it in ⌨ Options');
+          if (err === 'not-allowed' || err === 'service-not-allowed') toast('microphone permission denied', { error: true });
+          else if (err === 'not-installed') toast('dictation engine not installed — install it in ⌨ Options', { error: true });
         },
       });
     };

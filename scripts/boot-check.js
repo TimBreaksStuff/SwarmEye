@@ -100,7 +100,6 @@ async function main() {
       booted: typeof window.__swarmTestState === 'function',
       unmounted: [...document.querySelectorAll('[data-fragment]')].map((el) => el.dataset.fragment),
       workspaceTiles: document.querySelectorAll('#workspaces .ws-tile').length,
-      boardCards: document.querySelectorAll('#board .board-card').length,
       bodyChildren: document.body.children.length,
     })`));
     console.log('page: ' + JSON.stringify(alive));

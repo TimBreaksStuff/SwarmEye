@@ -1,0 +1,188 @@
+/* ---- pane, part 5 of 6: the git chip and branch menu, the model and effort
+ * chips, hook status, detached panes, drag-to-swap and file drop.
+ * Consecutive with pane-term.css before it and pane-flat.css after it. ---- */
+
+/* ---------- git context chip ---------- */
+
+.pane-git {
+  font-family: var(--font-mono);
+  font-size: calc(var(--fs-2xs) * var(--pane-chrome-text, 1));
+  letter-spacing: 0.06em;
+  color: var(--accent-text);
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  border-radius: var(--r-sm);
+  padding: 2px 7px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 140px;
+  flex: none;
+  cursor: pointer;
+}
+.pane-git:hover { border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
+.pane-git.dirty { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 40%, transparent); background: color-mix(in srgb, var(--amber) 8%, transparent); }
+
+/* branch dropdown opened from the git chip */
+.branch-menu {
+  position: fixed;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  background: color-mix(in srgb, var(--surface) 85%, transparent);
+  backdrop-filter: blur(18px);
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--border3));
+  border-radius: var(--r);
+  padding: 6px;
+  min-width: 160px;
+  /* wide enough for a long remote branch name without wrapping */
+  max-width: 460px;
+  max-height: 50vh;
+  overflow-y: auto;
+  box-shadow: 0 30px 70px -18px rgba(0, 0, 0, 0.8);
+  font-family: var(--font-ui);
+  font-size: var(--fs);
+  color: var(--muted);
+}
+.branch-menu .branch-item {
+  background: none;
+  border: none;
+  color: var(--muted);
+  font: inherit;
+  text-align: left;
+  box-sizing: border-box;
+  /* a button centres its own content, so the row needs no flex — and stays
+   * a block, where text-overflow still ends a long branch name */
+  min-height: var(--ctl-h-xs);
+  padding: 0 10px;
+  border-radius: var(--r-sm);
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  /* the menu is a column flexbox capped at 50vh, and the scope/+ Agent menus
+   * put rows straight into it — without this, a list taller than the cap
+   * shrinks every row (overflow:hidden zeroes min-height) into a 10px sliver
+   * instead of scrolling. The or-model-list already carries the same fix. */
+  flex: none;
+}
+.branch-menu .branch-item:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--text); }
+.branch-menu .branch-item.current { color: var(--accent-text); font-weight: 600; cursor: default; }
+.branch-menu .branch-item.current::before { content: '⎇ '; }
+.branch-menu .branch-item.new { color: var(--accent-text); }
+.branch-menu-divider { border-top: 1px solid var(--border); margin: 4px 2px; }
+.branch-menu .branch-new-input {
+  background: none;
+  border: 1px solid var(--border2);
+  border-radius: var(--r);
+  color: var(--text);
+  font: inherit;
+  box-sizing: border-box;
+  height: var(--ctl-h-xs);
+  padding: 0 10px;
+  margin: 2px;
+  outline: none;
+}
+.branch-menu .branch-new-input::placeholder { color: var(--muted); }
+/* the branch rows live in their own box — .branch-menu's column layout no
+ * longer reaches them directly */
+.branch-list { display: flex; flex-direction: column; }
+
+/* ---------- model chip ---------- */
+
+.pane-llm {
+  font-family: var(--font-mono);
+  font-size: calc(var(--fs-2xs) * var(--pane-chrome-text, 1));
+  letter-spacing: 0.06em;
+  color: var(--entry-dot);
+  border: 1px solid color-mix(in srgb, var(--entry-dot) 35%, transparent);
+  background: color-mix(in srgb, var(--entry-dot) 8%, transparent);
+  border-radius: var(--r-sm);
+  padding: 2px 7px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 120px;
+  flex: none;
+}
+
+/* reasoning effort — same chip as the model, one notch quieter, sits left of it */
+.pane-effort {
+  font-family: var(--font-mono);
+  font-size: calc(var(--fs-2xs) * var(--pane-chrome-text, 1));
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  border: 1px solid var(--border3);
+  background: transparent;
+  border-radius: var(--r-sm);
+  padding: 2px 7px;
+  white-space: nowrap;
+  flex: none;
+}
+
+/* ---------- hook status (what the agent is doing) ---------- */
+
+.pane-status {
+  font-family: var(--font-mono);
+  font-size: calc(var(--fs-2xs) * var(--pane-chrome-text, 1));
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 180px;
+  flex: none;
+  opacity: 0.85;
+}
+/* blocked on you reads amber; "done" is good news and reads in the accent */
+.pane.attn .pane-status { color: var(--accent-text); }
+.pane.waiting .pane-status { color: var(--amber); }
+
+/* the busy equalizer itself is .sw-busy in styles/chrome-clean.css — shared
+ * with the rail's agent rows; the pane uses it at its default size */
+
+/* ---------- detached panes (agent alive, client gone) ---------- */
+
+.pane.detached { opacity: 0.9; }
+.pane.detached .pane-badge {
+  color: var(--amber);
+  border-color: rgba(245, 181, 68, 0.4);
+  background: rgba(245, 181, 68, 0.08);
+}
+.pane.detached .pane-dot {
+  background: var(--amber);
+  box-shadow: 0 0 8px rgba(245, 181, 68, 0.5);
+  animation: none;
+}
+
+/* ---------- pane drag-to-swap ---------- */
+
+.pane-header:active { cursor: grabbing; }
+.pane.drag-src { opacity: 0.45; }
+.pane.drop-target {
+  outline: 2px dashed var(--accent);
+  outline-offset: -2px;
+}
+/* dropped on an edge instead of the middle: the pane moves to that side of this
+ * one rather than swapping with it, and the bar says which side */
+/* keyed off #grid so the bar outranks the focused/attn pane's own shadow,
+ * which this sheet sets further down */
+#grid .pane.drop-target.drop-left,
+#grid .pane.drop-target.drop-right,
+#grid .pane.drop-target.drop-up,
+#grid .pane.drop-target.drop-down {
+  outline: none;
+}
+#grid .pane.drop-left { box-shadow: inset 5px 0 0 var(--accent); }
+#grid .pane.drop-right { box-shadow: inset -5px 0 0 var(--accent); }
+#grid .pane.drop-up { box-shadow: inset 0 5px 0 var(--accent); }
+#grid .pane.drop-down { box-shadow: inset 0 -5px 0 var(--accent); }
+
+/* file dragged over a terminal — its path will be pasted on drop */
+.pane.file-drop {
+  outline: 2px dashed var(--accent);
+  outline-offset: -2px;
+}
+

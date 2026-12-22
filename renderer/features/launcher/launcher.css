@@ -23,6 +23,7 @@
    * fields at different scales read as moiré */
   background: var(--bg);
   pointer-events: auto;
+  container: launcher / inline-size;
 }
 .empty-launcher[hidden] { display: none; }
 .empty-launcher.busy { pointer-events: none; opacity: .6; }
@@ -55,15 +56,15 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 38px;
-  max-width: min(880px, 94%);
+  gap: 28px;
+  width: min(760px, 94%);
   max-height: 100%;
   overflow: auto;
-  padding: 62px 34px;
-  border: 1px solid var(--border2);
-  border-radius: 18px;
-  background: color-mix(in srgb, var(--surface) 92%, transparent);
-  box-shadow: 0 24px 60px rgba(0, 0, 0, .45);
+  padding: 40px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--card);
+  box-shadow: var(--shadow-card);
 }
 
 .launcher-card__head {
@@ -72,110 +73,123 @@
   align-items: center;
   gap: 8px;
 }
+/* a question in the UI face, sentence case. It was tracked mono caps in the
+ * accent — the loudest thing in the app on the one screen with nothing else
+ * on it. The card also drops the mono caps #empty-state hands down to it. */
+.launcher-card {
+  font-family: var(--font-ui);
+  letter-spacing: normal;
+  text-transform: none;
+}
 .launcher-card__title {
-  font-family: var(--font-mono);
-  font-size: clamp(20px, 2vw, 26px);
+  font-size: var(--fs-xl);
   font-weight: 700;
-  letter-spacing: .1em;
-  text-transform: uppercase;
+  letter-spacing: -.02em;
   line-height: 1.15;
   text-align: center;
-  /* --accent-text, not --accent: 1.35.1 re-picked this pair because raw
-   * --accent as text is 2.71:1 on the Light theme */
-  color: var(--accent-text);
+  color: var(--text);
 }
-.launcher-card__sub { font-size: 13px; color: var(--muted); }
+.launcher-card__sub { font-size: var(--fs-md); color: var(--muted); }
 .launcher-card__rule { width: 100%; height: 1px; background: var(--border); }
 
 /* --- count tiles --- */
+/* one segmented control rather than seven separate squares */
 .count-tiles {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 8px 6px;
+  gap: 4px;
   max-width: 100%;
-  padding: 0 20px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--sidebar);
 }
 
 .count-tile {
-  position: relative;
-  width: clamp(72px, 7vw, 88px);
-  aspect-ratio: 1;
+  width: 52px;
+  height: var(--ctl-h-lg);
   flex: none;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 0;
   border: none;
-  border-radius: 14px;
-  background: var(--border2);
+  border-radius: var(--r);
+  background: transparent;
   cursor: pointer;
   outline: none;
   transition: background .14s ease;
 }
-/* the inner face; the 2px ring of .count-tile shows as the border */
-.count-tile::before {
-  content: '';
-  position: absolute;
-  inset: 2px;
-  border-radius: 12px;
-  background: var(--surface);
-  transition: background .14s ease;
-}
 .count-tile__n {
-  position: relative;
-  font-family: var(--font-mono);
-  font-size: clamp(21px, 2vw, 26px);
+  font-family: var(--font-ui);
+  font-size: var(--fs-lg);
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
   line-height: 1;
   color: var(--text);
 }
 
 .count-tile:hover:not([disabled]):not([aria-checked="true"]) {
-  background: color-mix(in srgb, var(--accent) 22%, var(--surface));
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
 }
 .count-tile:focus-visible {
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent);
 }
 
 /* selected: solid accent, number knocked out */
-.count-tile[aria-checked="true"],
-.count-tile[aria-checked="true"]::before { background: var(--accent); }
+.count-tile[aria-checked="true"] { background: var(--accent); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05); }
 .count-tile[aria-checked="true"] .count-tile__n { color: var(--on-accent); }
 
-.count-tile[disabled] {
-  cursor: default;
-  opacity: .32;
-  background: color-mix(in srgb, var(--border) 60%, var(--surface));
+/* over the agent cap: still legible, struck through, and explained by the
+ * line under the control — at .32 opacity it just looked broken */
+.count-tile[disabled] { cursor: default; }
+.count-tile[disabled] .count-tile__n {
+  color: var(--faint);
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
 }
-.count-tile[disabled] .count-tile__n { color: var(--muted); }
+
+.launcher-card__cap {
+  margin-top: -16px;            /* sits with the tiles, not a card gap below them */
+  font-size: var(--fs);
+  color: var(--muted);
+  text-align: center;
+}
+.launcher-card__cap[hidden] { display: none; }
+.launcher-card__cap-link {
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-weight: 500;
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.launcher-card__cap-link:hover { text-decoration-thickness: 2px; }
+.launcher-card__cap-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
 
 /* --- launch options --- */
+/* three to a row; the Harness field (OpenRouter) and the Workspace field
+ * (the "All agents" overview) just add to the last row */
 .launch-options {
   width: 100%;
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
 }
-/* six while the OpenRouter Harness field is showing — hidden it leaves the
- * grid altogether, so a Claude launch keeps exactly the five it had */
-.launch-options.has-harness { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-.launch-field { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+.launch-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 /* ...and this is what makes hiding one work: the rule above sets a display,
  * which beats the [hidden] attribute's own. Without it the Harness field kept
  * its place under the Claude provider — on screen, while fillModels had
  * already decided it was hidden and getSettings ignored what it said. */
 .launch-field[hidden] { display: none; }
-/* Provider and Model name who is billed ("Anthropic Subscription: Sonnet"),
- * which one column ellipsizes away — see LAUNCH_FIELDS in launcher.js */
-.launch-field--wide { grid-column: span 2; }
 .launch-field__label {
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  font-weight: 600;
-  letter-spacing: .16em;
-  text-transform: uppercase;
+  font-size: var(--fs);
+  font-weight: 500;
   color: var(--text2);
   white-space: nowrap;
 }
@@ -184,23 +198,23 @@
  * platform's rather than something reimplemented here */
 .launch-field__select {
   width: 100%;
-  height: 36px;
-  padding: 0 26px 0 11px;
-  border: 1px solid var(--border2);
-  border-radius: 9px;
-  background-color: var(--hover);
+  height: var(--ctl-h-lg);
+  padding: 0 34px 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background-color: var(--card);
   color: var(--text);
   font-family: var(--font-ui);
-  font-size: 12.5px;
+  font-size: var(--fs-md);
   font-weight: 500;
   text-align: left;
   text-overflow: ellipsis;
   cursor: pointer;
   appearance: none;
   -webkit-appearance: none;
-  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12'><path d='M2 4.5l4 4 4-4' fill='none' stroke='%238b919a' stroke-width='1.8' stroke-linecap='round'/></svg>");
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24'><path d='M6 9l6 6 6-6' fill='none' stroke='%238b919a' stroke-width='2' stroke-linecap='round'/></svg>");
   background-repeat: no-repeat;
-  background-position: right 9px center;
+  background-position: right 12px center;
   transition: border-color .15s, background-color .15s;
 }
 .launch-field__select:hover { border-color: var(--border-hover); }
@@ -221,14 +235,14 @@
   flex-wrap: wrap;
 }
 .launcher-card__go {
-  height: 36px;
-  padding: 0 18px;
+  height: var(--ctl-h-lg);
+  padding: 0 22px;
   border: none;
-  border-radius: 9px;
+  border-radius: var(--r);
   background: var(--accent);
   color: var(--on-accent);
   font-family: var(--font-ui);
-  font-size: 12.5px;
+  font-size: var(--fs-md);
   font-weight: 600;
   cursor: pointer;
 }
@@ -239,9 +253,8 @@
   outline-offset: 2px;
 }
 
-/* the fields hold their row to 720px, then fold two-up — .has-harness is the
- * more specific selector, so it has to be named again to be overridden */
-@media (max-width: 720px) {
-  .launch-options, .launch-options.has-harness { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .launcher-card { padding: 40px 22px; gap: 28px; }
+/* a narrow main area (the window's 900px floor with the left menu open)
+ * folds the fields to one column */
+@container launcher (max-width: 560px) {
+  .launch-options { grid-template-columns: minmax(0, 1fr); }
 }

@@ -5,18 +5,18 @@ the whole design** — see the load order there.
 
 | File | Holds |
 |---|---|
-| `tokens.css` | design tokens and the colour themes |
+| `tokens.css` | design tokens — the colour themes and the size scale (control heights, radii, font sizes) |
 | `app.css` | the chassis only: shell, health banner, reattach pill |
 | `chrome-clean.css` | the shared design language — `.pill`, chips, icon sizing, focus rings, `.sw-busy`, and the one flat treatment the four views share |
 | `native-mac.css` | "Native Apple style", every rule scoped to `:root[data-native="on"]` |
 | `reduce-transparency.css` | the "Reduce transparency" option, scoped to `:root[data-reduce-transparency="on"]` |
 
-`chrome-clean.css` still names board and skills selectors, and that is not a
-leak to clean up: its VIEWS section exists precisely to give the Task Board and
-the Skills screen *one* row language, one button shape, one field shape. The
-board's own components live in `features/board/board.css`; what is here is the
-half that puts them next to the skills equivalents. Splitting those apart would
-delete the only place the pairing is visible.
+`chrome-clean.css`'s VIEWS section gives the full views *one* row language,
+one button shape, one field shape. (The notification panel left it in 3.102.0:
+it is a dock now, styled like Files in its own sheet.) The view card they
+share (`.view-box`, `.view-head`, `.view-form-*`) lives in
+`features/skills/skills.css`; what is here is the half that retunes it into the
+flat chrome.
 
 What *was* a leak, and is gone: three self-contained components — the launch
 card, the role editor and the OpenRouter key row — had
@@ -29,12 +29,14 @@ them.
 
 1. `tokens.css`
 2. `app.css`
-3. `features/<area>/<area>.css` — one sheet per area, plus `lib/tooltip.css`
-   and `lib/toast.css` right after `pane.css`
+3. `features/<area>/<area>.css` — one sheet per area (rail and pane as a run
+   of consecutive pieces, see their READMEs), plus `lib/tooltip.css` and
+   `lib/toast.css` right after `pane-flat.css`, the pane's last piece
 4. `chrome-clean.css`
 5. `features/launcher/launcher.css`, `features/addagent/addagent.css`,
-   `features/openrouter/openrouter.css`,
-   `features/settings/settings.css`, `features/notifications/notifications.css`
+   `features/models/models.css`,
+   `features/settings/settings.css`, `features/notifications/notifications.css`,
+   `features/telegram/telegram.css`, `features/search/search.css`
 6. `features/orchestrator/orchestrator.css`
 7. `native-mac.css`
 8. `reduce-transparency.css`
@@ -61,6 +63,14 @@ themselves).
 - Genuinely shared across areas: `chrome-clean.css`.
 - The shell itself: `app.css`.
 - A new colour: `tokens.css`, never inline.
+- A control height, radius or font size: the scale in `tokens.css`
+  (`--ctl-h-xs` 28 … `--ctl-h-lg` 40, `--r*`, `--fs-2xs` 10 … `--fs-xl` 28).
+  Off-scale values are how areas drift apart. Left off it on purpose: geometry
+  that is not a control (dots, gauges, avatars, icon plates, drag handles),
+  the icon rail's tiles (sized by their own setting), heights derived from a
+  control's box (`.pane-mode` is `height: 100%` of its 36px pill, so 34 inside
+  the pill's border — no literal to keep in step) and `native-mac.css`'s
+  macOS radii.
 
 Anything text-carrying must clear WCAG AA against `--bg` on the Light theme too.
 
@@ -83,7 +93,7 @@ the ordered list of every declaration touching that property across every sheet,
 in cascade order. Two declarations can only fight if they name the same
 property, so an unchanged sequence per property means an unchanged winner for
 *every* element — including the ones no snapshot can reach because they are
-built at runtime: board cards, skill rows, launcher tiles. It
+built at runtime: skill rows, launcher tiles. It
 renders nothing, so it has no noise floor at all: the diff must be exactly
 empty. It reads longhands, so respelling a shorthand compares equal.
 

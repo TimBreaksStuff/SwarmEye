@@ -1,6 +1,6 @@
 /* GridController: two ways to arrange agent panes, plus drag-to-swap panes
  * (grab a pane header), per-workspace layout memory and per-pane maximize.
- * Exposes window.GridController.
+ * The arithmetic is layout.js's; this class owns the DOM and the state.
  *
  * Auto-organize on: rows of panes with draggable fr-unit dividers. Each row is
  * its own nested grid, so a column divider only ever moves the two panes it
@@ -21,6 +21,8 @@
  * pane can be dragged down to a sliver and back whatever it sits in. */
 const MIN_COL_PX = 48;
 const MIN_ROW_PX = 40;
+
+import { dropZoneAt, fitTracks, packRects, placeBeside, squareCounts } from './layout.js';
 
 const sameCounts = (a, b) =>
   !!a && !!b && a.length === b.length && a.every((v, i) => v === b[i]);
@@ -84,13 +86,6 @@ export class GridController {
     for (const saved of this.memo.values()) even(saved);
   }
 
-  // rows of `cols` panes each, last one holding the remainder
-  denseRowCounts(n, cols) {
-    const counts = [];
-    for (let i = 0; i < n; i += cols) counts.push(Math.min(cols, n - i));
-    return counts;
-  }
-
   /* ---- the free canvas: one rectangle per pane ---- */
 
   // the grid's own box, which every rectangle is a fraction of
@@ -103,63 +98,26 @@ export class GridController {
     return span > 0 ? px / span : 0;
   }
 
-  // a rectangle keeps its size and is pulled back inside the canvas
-  clampRect(r) {
-    const w = Math.min(1, Math.max(this.frac('col', MIN_COL_PX), r.w));
-    const h = Math.min(1, Math.max(this.frac('row', MIN_ROW_PX), r.h));
+  // pixel floors and the gutter, as fractions of the grid's box right now
+  metrics() {
     return {
-      x: Math.min(Math.max(0, r.x), 1 - w),
-      y: Math.min(Math.max(0, r.y), 1 - h),
-      w,
-      h,
+      gapX: this.frac('col', this.gutter),
+      gapY: this.frac('row', this.gutter),
+      minW: this.frac('col', MIN_COL_PX),
+      minH: this.frac('row', MIN_ROW_PX),
     };
   }
 
-  /* where a pane goes when it arrives beside `ref`: snug against that edge and
-   * the same size, out of the free space the canvas has there. Only when there
-   * is none does `ref` give up half of its own rectangle — an arriving agent
-   * has to come from somewhere, and taking it from the one pane the user
-   * pointed at beats resizing the layout. `ref` is a live entry of `rects`, so
-   * that half is taken by writing to it. */
+  // where a pane arriving beside `ref` goes — see layout.js placeBeside
   placeBeside(ref, dir) {
-    const after = dir === 'right' || dir === 'down';
-    const col = dir === 'right' || dir === 'left';
-    const pos = col ? 'x' : 'y';
-    const len = col ? 'w' : 'h';
-    const gap = this.frac(col ? 'col' : 'row', this.gutter);
-    const min = this.frac(col ? 'col' : 'row', col ? MIN_COL_PX : MIN_ROW_PX);
-    const r = { ...ref };
-
-    const room = after ? 1 - (ref[pos] + ref[len] + gap) : ref[pos] - gap;
-    if (room >= min) {
-      r[len] = Math.min(ref[len], room);
-      r[pos] = after ? ref[pos] + ref[len] + gap : ref[pos] - gap - r[len];
-      return this.clampRect(r);
-    }
-    const half = (ref[len] - gap) / 2;
-    if (half < min) return this.clampRect(r); // nothing left to split: overlap
-    r[len] = half;
-    ref[len] = half;
-    if (after) r[pos] = ref[pos] + half + gap;
-    else ref[pos] = r[pos] + half + gap;
-    return this.clampRect(r);
+    return placeBeside(ref, dir, this.metrics());
   }
 
   /* nothing on screen to measure (the grid is behind another view), or a pane
    * set the memo doesn't cover: even rows, the shape auto-organize would give */
   packRects() {
-    const n = this.panes.length;
-    const counts = this.denseRowCounts(n, Math.max(1, Math.ceil(Math.sqrt(n))));
-    const gx = this.frac('col', this.gutter);
-    const gy = this.frac('row', this.gutter);
-    const h = (1 - gy * (counts.length - 1)) / counts.length;
-    this.rects = [];
-    counts.forEach((count, r) => {
-      const w = (1 - gx * (count - 1)) / count;
-      for (let c = 0; c < count; c++) {
-        this.rects.push({ x: c * (w + gx), y: r * (h + gy), w, h });
-      }
-    });
+    const { gapX, gapY } = this.metrics();
+    this.rects = packRects(this.panes.length, gapX, gapY);
   }
 
   // every pane keeps exactly the rectangle it occupies right now
@@ -382,14 +340,7 @@ export class GridController {
   /* keep one width per pane and one height per row, padding anything new with
    * a full share and dropping what the layout no longer has */
   fitTracks(counts) {
-    this.rowFr = counts.map((_, r) => this.rowFr[r] ?? 1);
-    this.tailColFr = counts.map((_, r) => this.tailColFr[r] ?? 0);
-    this.colFr = counts.map((count, r) => {
-      const fr = this.colFr[r] ? [...this.colFr[r]] : [];
-      while (fr.length < count) fr.push(1);
-      fr.length = count;
-      return fr;
-    });
+    Object.assign(this, fitTracks(counts, this));
   }
 
   relayout() {
@@ -409,7 +360,7 @@ export class GridController {
     if (!this.autoOrganize) { this.relayoutFree(); return; }
 
     this.container.classList.remove('free');
-    const counts = this.denseRowCounts(n, Math.max(1, Math.ceil(Math.sqrt(n))));
+    const counts = squareCounts(n);
 
     const saved = this.pendingLayout;
     this.pendingLayout = null;
@@ -483,11 +434,7 @@ export class GridController {
   // moves, the middle swaps
   dropZone(pane, e) {
     const r = pane.el.getBoundingClientRect();
-    const x = (e.clientX - r.left) / r.width;
-    const y = (e.clientY - r.top) / r.height;
-    const edges = [['left', x], ['right', 1 - x], ['up', y], ['down', 1 - y]];
-    const [zone, d] = edges.reduce((a, b) => (b[1] < a[1] ? b : a));
-    return d < 0.2 ? zone : 'swap';
+    return dropZoneAt((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
   }
 
   clearDropMarks() {

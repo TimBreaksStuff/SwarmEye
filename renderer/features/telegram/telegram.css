@@ -1,26 +1,19 @@
-/* renderer/features/telegram/telegram.css — the top bar's Telegram button.
+/* renderer/features/telegram/telegram.css — the icon rail's Telegram button.
  *
- * The cluster (features/rail/rail.css) already gives every #topbar-actions
- * button its size, its round hover chip and its icon size. Only two things are
+ * The rail (features/rail/iconrail.css) already gives every #iconrail button
+ * its size, its hover square and its icon size. Only two things are
  * this button's own: hiding while no token is saved, and looking off. */
 
-/* `#topbar-actions > button` sets display:flex, so [hidden] needs the weight
+/* `#iconrail button` sets display:flex, so [hidden] needs the weight
  * to win — the same reason #appearance-btn carries this rule */
 #tg-btn[hidden] { display: none; }
 
-/* paused: dimmed and struck through, the same shape the muted bell next to it
- * draws (features/notifications/notifications.css), so "off" reads the same
- * way twice in one cluster. --muted, not that rule's --text3: no theme defines
- * --text3, so there the colour silently falls back to the inherited one. */
-#topbar-actions > #tg-btn.off { color: var(--muted); }
-#topbar-actions > #tg-btn.off::after {
-  content: '';
-  position: absolute;
-  left: 20%; right: 20%; top: 50%;
-  border-top: 1.6px solid currentColor;
-  /* the bell's slash leans the other way; on a plane that already points up
-   * and to the right, -45deg lies along the fuselage and reads as part of the
-   * icon, so this one crosses it */
-  transform: rotate(45deg);
-  pointer-events: none;
-}
+/* paused: dimmed, and the plane swaps to its paused icon (pause bars), the
+ * way the muted bell next to it swaps to its slashed one
+ * (features/notifications/notifications.css). --rail-icon, not that rule's
+ * --text3: no theme defines --text3, so there the colour silently falls back
+ * to the inherited one. */
+#iconrail #tg-btn.off { color: var(--rail-icon); opacity: .6; }
+#iconrail #tg-btn > .ic-off,
+#iconrail #tg-btn.off > .ic-on { display: none; }
+#iconrail #tg-btn.off > .ic-off { display: block; }

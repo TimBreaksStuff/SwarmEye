@@ -3,10 +3,10 @@
  * The key never crosses this boundary — `openai:status` reports whether one
  * is saved and how many models it can see, never its value. The catalog goes
  * out over `config:get` with the other two, and every id is charset-checked
- * in main/openai.js because it lands in a single-quoted tmux command. */
+ * in main/upstreams/openai.js because it lands in a single-quoted tmux command. */
 
 const { ipcMain } = require('electron');
-const openai = require('../openai');
+const openai = require('../upstreams/openai');
 
 module.exports = function register(deps) {
   ipcMain.handle('openai:status', () => openai.status());

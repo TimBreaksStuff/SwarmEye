@@ -15,27 +15,16 @@ const registrars = [
   require('./openrouter'),
   require('./local'),
   require('./openai'),
-  require('./codex'),
-  require('./grok'),
-  require('./kiro'),
-  require('./cursor'),
+  require('./harness'),
   require('./telegram'),
   require('./workspaces'),
   require('./files'),
-  require('./tasks'),
+  require('./orchestrator'),
   require('./sessions'),
   require('./skills'),
   require('./system'),
 ];
 
-// archived tasks always cross IPC without their transcripts: a pre-2.7.0
-// archive.json still has them inline, and each one can carry 300KB, so
-// `hasSessionLog` is all the renderer gets until task:log is asked for one
-const projectArchive = (list) => list.map(({ sessionLog, ...t }) => (
-  sessionLog ? { ...t, hasSessionLog: true } : t
-));
-
 module.exports = function registerIpc(deps) {
-  deps.projectArchive = projectArchive;
   for (const register of registrars) register(deps);
 };

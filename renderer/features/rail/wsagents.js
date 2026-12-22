@@ -33,7 +33,7 @@ export const WsAgents = (() => {
   /* ---- the row's activity indicator ----
    * Both indicators are built once and live in the row: the dot for idle,
    * attention and exited, and the shared busy equalizer (.sw-busy — the same
-   * one the pane header runs) for working. rail.css shows whichever the row's
+   * one the pane header runs) for working. rail-agents.css shows whichever the row's
    * status class calls for, so a status flip writes no DOM here. */
   function indicator() {
     const ind = elt('span', 'ws-agent-ind');
@@ -171,7 +171,9 @@ export const WsAgents = (() => {
       row.__onOpen = onOpen;
       const st = pane.exited ? 'exited'
         : pane.status === 'working' ? 'working'
-        : pane.status === 'attention' ? 'attn'
+        // attention is either blocked on a prompt or a finished turn nobody has
+        // looked at — amber pulse for the one, a still accent dot for the other
+        : pane.status === 'attention' ? (pane.awaitingPrompt ? 'attn' : 'done')
         : 'idle';
       const text = summaryFor(pane);
       // one signature per row: nothing below is written unless something moved

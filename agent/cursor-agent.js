@@ -6,7 +6,7 @@
  * into, but it writes a transcript of every chat as it goes, so this script
  * runs `cursor-agent` as its own child (stdio inherited, so the TUI owns the
  * pane's tty) and tails that transcript beside it, translating it into what
- * main/hooks.js already watches: the hook-state file and a Claude-format
+ * main/hooks/ already watches: the hook-state file and a Claude-format
  * transcript JSONL.
  *
  * Nothing is written into the user's ~/.cursor. The model, the trust and the
@@ -76,7 +76,7 @@ function onRecord(rec) {
     if (text) content.push({ type: 'text', text });
     const tools = parts.filter((c) => c && c.type === 'tool_use');
     for (const t of tools) content.push({ type: 'tool_use', name: toolName(t.name), input: t.input || {} });
-    // the transcript must be complete *before* the Stop that makes hooks.js read it
+    // the transcript must be complete *before* the Stop that makes hooks/ read it
     appendAssistant({
       id: 'cursor_' + Date.now() + '_' + (msgN++),
       model: args.model,

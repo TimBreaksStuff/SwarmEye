@@ -4,6 +4,8 @@ const os = require('os');
 const { IS_WIN, exec, shQuote, toShellPath } = require('./platform');
 const path = require('path');
 const config = require('./config');
+const { resolveMovedRepo } = require('./repo-moved');
+const { slug, parseRepoUrl, readSkillMeta, localSkillsIn } = require('./skillmeta');
 
 /* Installs Claude Code skills from a GitHub repo as a local git clone, and —
  * when enabled — symlinks them into ~/.claude/skills/<id>/ so every agent
@@ -43,102 +45,10 @@ async function headInfo(dirQ) {
   return { branch: branch.trim(), commit: commit.trim() };
 }
 
-function slug(s) {
-  return String(s).toLowerCase().replace(/[^a-z0-9-]/g, '-');
-}
-
-function parseRepoUrl(url) {
-  const m = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+?)(\.git)?\/?$/.exec(String(url || '').trim());
-  if (!m) return null;
-  return { owner: m[1], repo: m[2] };
-}
-
-/* SKILL.md's YAML frontmatter (---\n name: ...\n description: ...\n ---) —
- * covers both an inline value and a block scalar (`description: >` or `|`,
- * with the text on indented continuation lines — what most real skills use
- * for anything longer than a sentence). No real yaml parser for two fields. */
-function readSkillMeta(dest, fallbackName) {
-  let raw = '';
-  try { raw = fs.readFileSync(path.join(dest, 'SKILL.md'), 'utf8'); } catch { /* no SKILL.md */ }
-  const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(raw);
-  let name = fallbackName;
-  let description = '';
-  let fork = false;
-  if (fm) {
-    // `context: fork` runs the skill as its own subagent, which ends claude's
-    // skill-stacking run — such a skill has to be sent on its own line (see
-    // tryInjectSkills in renderer/app.js)
-    fork = /^context:\s*fork\b/m.test(fm[1]);
-
-    const lines = fm[1].split(/\r?\n/);
-    const nameLine = lines.find((l) => /^name:/.test(l));
-    if (nameLine) name = nameLine.replace(/^name:\s*/, '').trim().replace(/^["']|["']$/g, '') || name;
-
-    const descIdx = lines.findIndex((l) => /^description:/.test(l));
-    if (descIdx !== -1) {
-      const inline = lines[descIdx].replace(/^description:\s*/, '').trim();
-      if (inline && !/^[|>]/.test(inline)) {
-        description = inline.replace(/^["']|["']$/g, '');
-      } else {
-        // block scalar (| or >, with optional chomping like |- or >+) —
-        // fold the indented continuation lines into one line
-        const cont = [];
-        for (let i = descIdx + 1; i < lines.length; i++) {
-          if (/^\s+\S/.test(lines[i])) cont.push(lines[i].trim());
-          else if (lines[i].trim() === '') continue;
-          else break;
-        }
-        description = cont.join(' ').trim();
-      }
-    }
-  }
-  return { name, description, fork };
-}
-
-/* Skills that exist on disk without SwarmEye having installed them — the ones
- * an agent writes itself, in a terminal or while running a task. Claude Code
- * already picks these up (they're in a .claude/skills/ it reads), so there's
- * nothing to enable; the Skills screen's job is purely to make them visible
- * and let one be marked auto-invoke. Symlinked entries are skipped on purpose:
- * those are SwarmEye's own repo-skill links (setEnabled/terminalCommand), and
- * listing them again here would double every enabled skill.
- *
- * Two sources, each its own group header: ~/.claude/skills (every agent sees
- * these) and <workspace>/.claude/skills (only agents in that folder do) — the
- * distinction matters for auto-invoke, since a project-local /skill doesn't
- * resolve in an agent running somewhere else. */
 const GLOBAL_SOURCE = 'local-global';
 
 // how many repos checkAllUpdates fetches at once
 const CHECK_PARALLEL = 3;
-
-function localSkillsIn(dir, { sourceId, sourceLabel, workspaceId = null }) {
-  let entries = [];
-  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return []; }
-  const found = [];
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue; // isDirectory() is false for a symlink — SwarmEye's own link, skip
-    const skillDir = path.join(dir, entry.name);
-    if (!fs.existsSync(path.join(skillDir, 'SKILL.md'))) continue;
-    const meta = readSkillMeta(skillDir, entry.name);
-    found.push({
-      id: 'local:' + sourceId + ':' + entry.name,
-      repoId: sourceId, // the renderer groups on repoId; a source is a group
-      local: true,
-      invokeName: entry.name, // what `/x` resolves to — the folder name, not our synthetic id
-      workspaceId,
-      sourceLabel,
-      dir: skillDir,
-      name: meta.name,
-      description: meta.description,
-      fork: meta.fork,
-      enabled: true, // on disk in a .claude/skills Claude Code reads = already live
-      active: false, // filled in by listLocal from config
-      updateAvailable: false,
-    });
-  }
-  return found.sort((a, b) => a.invokeName.localeCompare(b.invokeName));
-}
 
 class SkillsManager {
   constructor({ debugLog }) {
@@ -228,7 +138,9 @@ class SkillsManager {
 
     const destQ = pathQ(dest);
     if (!destQ) return { ok: false, reason: 'bad-path' };
-    const cloneOut = await exec(`git clone --depth 1 ${shQuote(repoUrl)} ${destQ} 2>&1; echo EXIT:$?`, 60000);
+    // fileMode off: WSL git reads every file on a Windows drive as executable,
+    // so with it on the clone looks fully modified and every pull aborts
+    const cloneOut = await exec(`git clone -c core.fileMode=false --depth 1 ${shQuote(repoUrl)} ${destQ} 2>&1; echo EXIT:$?`, 60000);
     if (cloneOut == null || !/EXIT:0/.test(cloneOut)) {
       try { fs.rmSync(dest, { recursive: true, force: true }); } catch { /* ignore */ }
       this.debugLog('[skills] clone failed for ' + repoUrl + ': ' + (cloneOut || 'shell unreachable'));
@@ -358,12 +270,50 @@ class SkillsManager {
       .filter(Boolean);
   }
 
+  /* Enabled skills, as pi and opencode should discover them — the same set
+   * Claude Code already sees via ~/.claude/skills, not the full-text
+   * injection orSkillDirs is. Two lists because the two CLIs do not scan the
+   * same folders:
+   *
+   *   pi never looks in ~/.claude/skills, so every folder goes on its
+   *     command as --skill. The real clone path, which the shell can name
+   *     on both platforms (the WSL symlink is not a host path on Windows).
+   *   opencode does scan ~/.claude/skills and <cwd>/.claude/skills. Handing
+   *     it the clone path as well registers a second skill of the same name,
+   *     so it gets the symlink it already scans when that link exists, and
+   *     the real path only when the scan would miss it (no link yet, or a
+   *     workspace-local skill whose folder is not the launch cwd — a
+   *     worktree). On Windows the symlink lives in the WSL home, which this
+   *     process cannot name, and the scan still finds it, so enabled skills
+   *     are left to that scan. */
+  harnessSkillDirs(workspaceId) {
+    const pi = [];
+    const opencode = [];
+    const homeSkills = IS_WIN ? null : path.join(os.homedir(), '.claude', 'skills');
+    for (const s of this.list()) {
+      if (!(s.local || s.enabled)) continue;
+      if (s.workspaceId && s.workspaceId !== workspaceId) continue;
+      const real = toShellPath(s.local ? s.dir : this._skillDir(s));
+      if (!real) continue;
+      pi.push(real);
+      const link = !s.local && homeSkills ? path.join(homeSkills, s.id) : null;
+      const linkShell = link && fs.existsSync(link) ? toShellPath(link) : null;
+      if (linkShell) opencode.push(linkShell);
+      else if (!IS_WIN || s.workspaceId) opencode.push(real);
+    }
+    return { pi, opencode };
+  }
+
   /* Checks the shared clone once and applies the result to every skill
    * entry sharing it (a multi-skill repo updates as one git repo). */
-  async checkUpdate(id) {
+  /* Resolves the repo's state as the Skills screen shows it:
+   * { updateAvailable, repoUrl, repoGone }, or null when there is no such
+   * skill. A failed fetch asks GitHub where the repo went (_relink) and, if it
+   * moved, checks once more against the new URL. */
+  async checkUpdate(id, relinked = false) {
     const list = config.loadSkills();
     const skill = list.find((s) => s.id === id);
-    if (!skill) return false;
+    if (!skill) return null;
     const dirQ = pathQ(path.join(this.root, skill.repoId));
     if (!dirQ) return null;
     const out = await exec(
@@ -371,22 +321,57 @@ class SkillsManager {
       `git -C ${dirQ} rev-parse HEAD && git -C ${dirQ} rev-parse ${shQuote('origin/' + skill.branch)}`,
       30000
     );
-    let updateAvailable = skill.updateAvailable || false;
-    if (out) {
-      const lines = out.trim().split('\n').filter(Boolean);
-      updateAvailable = lines.length === 2 && lines[0] !== lines[1];
+    if (out === null) {
+      const fix = await this._relink(skill.repoId);
+      if (fix === 'moved' && !relinked) return this.checkUpdate(id, true);
+      return this._repoState(skill.repoId);
     }
-    // almost every sweep finds the flag already right — don't rewrite the
+    const lines = out.trim().split('\n').filter(Boolean);
+    const updateAvailable = lines.length === 2 && lines[0] !== lines[1];
+    // almost every sweep finds the flags already right — don't rewrite the
     // registry per repo just to store the value it already holds
     let changed = false;
     for (const s of list) {
-      if (s.repoId === skill.repoId && !!s.updateAvailable !== updateAvailable) {
+      if (s.repoId !== skill.repoId) continue;
+      if (!!s.updateAvailable !== updateAvailable || s.repoGone) {
         s.updateAvailable = updateAvailable;
+        s.repoGone = false;
         changed = true;
       }
     }
     if (changed) config.saveSkills(list);
-    return updateAvailable;
+    return this._repoState(skill.repoId);
+  }
+
+  _repoState(repoId) {
+    const s = config.loadSkills().find((x) => x.repoId === repoId);
+    return s ? { updateAvailable: !!s.updateAvailable, repoUrl: s.repoUrl, repoGone: !!s.repoGone } : null;
+  }
+
+  /* After a fetch or pull failed: ask GitHub where the repo lives now
+   * (main/repo-moved.js). Moved: point the clone's origin at the new URL and
+   * store it for every sibling skill, without asking — the clone folder and
+   * repoId keep the old name, so symlinks and ids stay valid. Gone (404):
+   * flag it, so the Skills screen shows a chip; nothing is deleted. Any other
+   * answer leaves everything as it was. Returns the status. */
+  async _relink(repoId) {
+    const list = config.loadSkills();
+    const first = list.find((s) => s.repoId === repoId);
+    if (!first) return 'unknown';
+    const r = await resolveMovedRepo(first.repoUrl);
+    if (r.status === 'moved') {
+      const dirQ = pathQ(path.join(this.root, repoId));
+      const ok = dirQ && await exec(`git -C ${dirQ} remote set-url origin ${shQuote(r.url)} && echo OK`);
+      if (!ok) return 'unknown';
+      this.debugLog('[skills] ' + first.repoUrl + ' moved to ' + r.url + ' — relinked');
+      for (const s of list) if (s.repoId === repoId) { s.repoUrl = r.url; s.repoGone = false; }
+      config.saveSkills(list);
+    } else if (r.status === 'gone' && list.some((s) => s.repoId === repoId && !s.repoGone)) {
+      this.debugLog('[skills] ' + first.repoUrl + ' answers 404 — marked gone');
+      for (const s of list) if (s.repoId === repoId) s.repoGone = true;
+      config.saveSkills(list);
+    }
+    return r.status;
   }
 
   /* Fires one check per distinct repo (not per skill entry — a multi-skill
@@ -412,8 +397,9 @@ class SkillsManager {
       const item = queue.shift();
       if (!item) return Promise.resolve();
       const [repoId, id] = item;
-      return this.checkUpdate(id).then((updateAvailable) => {
-        for (const s of this._configSkills()) if (s.repoId === repoId) onEach(s.id, updateAvailable);
+      return this.checkUpdate(id).then((state) => {
+        if (!state) return;
+        for (const s of this._configSkills()) if (s.repoId === repoId) onEach(s.id, state);
       }).catch(() => {}).then(next);
     };
     Promise.all(Array.from({ length: CHECK_PARALLEL }, next))
@@ -423,15 +409,21 @@ class SkillsManager {
   /* Pulls the shared clone once, then re-parses every sibling skill's own
    * SKILL.md (each can change independently even though the pull is one
    * git operation). */
-  async update(id) {
+  async update(id, relinked = false) {
     const list = config.loadSkills();
     const skill = list.find((s) => s.id === id);
     if (!skill) return { ok: false, reason: 'not-found' };
     const cloneDir = path.join(this.root, skill.repoId);
     const dirQ = pathQ(cloneDir);
     if (!dirQ) return { ok: false, reason: 'bad-path' };
-    const out = await exec(`git -C ${dirQ} pull --ff-only 2>&1; echo EXIT:$?`, 30000);
-    if (out == null || !/EXIT:0/.test(out)) return { ok: false, reason: 'pull-failed' };
+    // config first: heals clones made before install() set fileMode off
+    const out = await exec(`git -C ${dirQ} config core.fileMode false; git -C ${dirQ} pull --ff-only 2>&1; echo EXIT:$?`, 30000);
+    if (out == null || !/EXIT:0/.test(out)) {
+      this.debugLog('[skills] pull failed for ' + skill.repoUrl + ': ' + (out || 'shell unreachable'));
+      const fix = await this._relink(skill.repoId);
+      if (fix === 'moved' && !relinked) return this.update(id, true);
+      return { ok: false, reason: fix === 'gone' ? 'repo-gone' : 'pull-failed' };
+    }
 
     const head = await headInfo(dirQ);
     const branch = head.branch || skill.branch;
@@ -444,9 +436,10 @@ class SkillsManager {
       s.branch = branch;
       s.commit = commit;
       s.updateAvailable = false;
+      s.repoGone = false;
     }
     config.saveSkills(list);
-    return { ok: true, skill };
+    return { ok: true, skill, movedTo: relinked ? skill.repoUrl : null };
   }
 
   /* Drops just this entry (and its symlink); the shared clone is only

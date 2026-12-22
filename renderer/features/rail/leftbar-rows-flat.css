@@ -1,0 +1,152 @@
+/* ---- rail, part 7 of 7: the flat left bar's rows (workspaces and
+ * destinations) and the collapsed rail. Still the chrome-clean tail.
+ * Consecutive with leftbar-flat.css before it; pane.css loads next. ---- */
+
+/* --- rows: workspaces and destinations share one 40px row --- */
+#leftbar.expanded .rail-tile,
+#leftbar.hover-expanded .rail-tile {
+  width: auto;
+  height: 40px;
+  padding: 0 10px;
+  gap: 10px;
+  border: none;
+  border-radius: var(--r);
+  background: transparent;
+  backdrop-filter: none;
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: calc(var(--fs-md) * var(--leftbar-text, 1));
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;          /* names read as typed, not shouted */
+  box-shadow: none;
+}
+
+#leftbar.expanded .rail-tile:hover,
+#leftbar.hover-expanded .rail-tile:hover { background: var(--hover); color: var(--text); }
+
+#leftbar.expanded .rail-tile.selected,
+#leftbar.hover-expanded .rail-tile.selected {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  color: var(--text);
+  font-weight: 600;
+  border: none;
+  box-shadow: none;
+}
+
+#leftbar.expanded .rail-tile.attn,
+#leftbar.hover-expanded .rail-tile.attn { animation: none; box-shadow: none; }
+
+#leftbar.expanded .rail-tile > svg,
+#leftbar.hover-expanded .rail-tile > svg { width: 18px; height: 18px; }
+
+#leftbar.expanded .rail-tile-name,
+#leftbar.hover-expanded .rail-tile-name {
+  flex: 1;
+  min-width: 0;
+  font-size: calc(var(--fs-md) * var(--leftbar-text, 1));
+  letter-spacing: 0;
+  text-align: left;              /* the rail centres its tiles; rows read left */
+  text-transform: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#leftbar.expanded .rail-tile .rail-n,
+#leftbar.hover-expanded .rail-tile .rail-n {
+  position: static;
+  flex: none;
+  min-width: 0;
+  height: auto;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: calc(var(--fs) * var(--leftbar-text, 1));
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+/* the empty-workspace placeholder only makes sense beside a name */
+.rail-n-zero { display: none; }
+
+#leftbar.expanded .rail-tile .rail-n-zero,
+#leftbar.hover-expanded .rail-tile .rail-n-zero { display: block; color: var(--muted); }
+
+#leftbar.expanded .rail-tile .ws-attn,
+#leftbar.hover-expanded .rail-tile .ws-attn {
+  position: static;
+  width: 6px; height: 6px;
+  flex: none;
+  border: none;
+  box-shadow: none;
+}
+
+/* --- collapsed rail: the same flat language as the expanded rows --- */
+/* app.css styles the 56px rail as glass buttons — rounded squares with a
+ * border, a glow on hover and a mono uppercase glyph. That is a second design
+ * system inside one control: hovering the rail open swapped every tile for a
+ * flat row. These rules give the collapsed state the row treatment, minus the
+ * name. */
+#leftbar:not(.expanded):not(.hover-expanded) .rail-tile {
+  border: none;
+  border-radius: var(--r);
+  background: transparent;
+  backdrop-filter: none;
+  color: var(--text2);
+  font-family: var(--font-ui);
+  font-size: calc(var(--fs) * var(--leftbar-text, 1));
+  font-weight: 600;
+  box-shadow: none;
+}
+
+#leftbar:not(.expanded):not(.hover-expanded) .rail-tile svg { width: 16px; height: 16px; }
+
+#leftbar:not(.expanded):not(.hover-expanded) .rail-tile:hover {
+  background: var(--hover);
+  color: var(--text);
+  box-shadow: none;
+}
+
+/* a touch stronger than the expanded row's 6%: there is no name beside it to
+ * carry the selection */
+#leftbar:not(.expanded):not(.hover-expanded) .rail-tile.selected {
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  color: var(--text);
+  box-shadow: none;
+}
+
+#leftbar:not(.expanded):not(.hover-expanded) .rail-tile.attn {
+  background: color-mix(in srgb, var(--amber) 12%, transparent);
+  color: var(--amber);
+}
+
+#leftbar:not(.expanded):not(.hover-expanded) .rail-tile.attn.selected {
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  color: var(--amber);
+}
+
+/* one badge per tile, not two: the agent count reads in the expanded rail, and
+ * hanging it off the corner of a borderless tile only made it look busy. The
+ * initial is all the 57px rail carries. */
+#leftbar:not(.expanded):not(.hover-expanded) .rail-tile .rail-n { display: none; }
+
+#leftbar:not(.expanded):not(.hover-expanded) .rail-tile .ws-attn {
+  top: 5px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  box-shadow: none;
+}
+
+/* no glow on the usage bars either — same reason */
+#leftbar:not(.expanded):not(.hover-expanded) .u-fill,
+
+/* keyboard focus was invisible on every tile in both states */
+.rail-tile:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}

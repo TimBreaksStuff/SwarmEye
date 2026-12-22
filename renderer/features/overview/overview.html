@@ -1,0 +1,11 @@
+<!-- "All agents": the rail row that swaps the grid for every workspace's panes
+     at once (overview.js). First row of the Workspaces section; in the 57px
+     rail it is the grid icon. The count is every pane in every workspace. -->
+<template data-mount="overview-tile">
+  <button id="overview-btn" class="rail-tile" aria-label="All agents — every workspace in one grid (Ctrl+Shift+A)">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>
+    <span class="rail-tile-name">All agents</span>
+    <span class="ws-attn" hidden data-tip="An agent somewhere needs attention"></span>
+    <span class="rail-n rail-n-zero">–</span>
+  </button>
+</template>

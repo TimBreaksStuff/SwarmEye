@@ -17,7 +17,7 @@ Foreign harnesses. A pane does not have to be Claude Code.
 
 `clean.js`, `opencode-plugin.js` and `pi-extension.ts` are not tied to a
 server: the CLI around them is pointed at openrouter.ai, at the user's own
-endpoint (`main/local.js`) — or, since 3.9.0, at one of the two subscriptions.
+endpoint (`main/upstreams/local.js`) — or, since 3.9.0, at one of the two subscriptions.
 opencode and pi can sign in to both themselves (`opencode auth login` →
 "ChatGPT Pro/Plus" / "SuperGrok Subscription"; `/login` inside pi →
 `openai-codex` / `xai`), and those logins are **their own**: the sessions
@@ -38,28 +38,28 @@ the very login the launch runs on.
 
 ## The contract
 
-All three earn an ordinary pane by writing the two artifacts `main/hooks.js`
+All three earn an ordinary pane by writing the two artifacts `main/hooks/`
 already watches:
 
 1. `hook-state/<sessionId>.json` — the agent's state (busy / waiting / done,
    current tool)
 2. a Claude-format transcript JSONL — tokens, cost and the closing summary
 
-Both paths arrive in the environment `main/hooks.js` wraps every launch in:
+Both paths arrive in the environment `main/hooks/` wraps every launch in:
 `SWARMEYE_SESSION` and `SWARMEYE_STATE_DIR`.
 
 That transcript's `message.usage` carries three keys of SwarmEye's own beside
 the Anthropic token counts. Two are the panel's t/s reading: `swarmeye_tps`
 (output tokens per second on that response) and `swarmeye_tps_wall` (`false` =
 the server reported it, `true` = the harness timed it from the outside — see
-`swarmeyeTps` in `main/hooks.js`). The third is `swarmeye_context`, the live
-context size in tokens, for a harness that knows it better than `hooks.js` can
-work it out: `hooks.js` otherwise takes the newest turn's input + cache read +
+`swarmeyeTps` in `main/hooks/transcript.js`). The third is `swarmeye_context`, the live
+context size in tokens, for a harness that knows it better than `hooks/` can
+work it out: `hooks/` otherwise takes the newest turn's input + cache read +
 cache write, which is the prompt when a turn is one model call and an
 overcount when it is several (Grok's is). All three are omitted when there is
 nothing to report; a harness that never writes them simply has no reading.
 
-So **`hooks.js` needs no change for a new harness.** The writers live in two
+So **`hooks/` needs no change for a new harness.** The writers live in two
 kinds of place. The four CLI wrappers (`codex`, `grok`, `kiro`, `cursor`) are
 plain `node <file>` processes and share them through `harness.js`, together
 with everything else that is not reading the CLI's own session file — a new
@@ -250,7 +250,7 @@ call, so a local server's timings never reach them.
 Neither third-party CLI knows about the user's server, so a local launch
 declares one provider called `swarmeye-local` in the config that CLI reads and
 names its model `swarmeye-local/<id>`. Both files are written per launch by
-`main/providers.js` and carry the whole local catalog, so two panes starting at
+`main/upstreams/foreign.js` and carry the whole local catalog, so two panes starting at
 once cannot hide each other's model. Neither carries the key: it is read from
 the environment the session gets over the tmux socket.
 
@@ -274,14 +274,17 @@ pasted image even when the HTTP endpoint accepts one.
 Launch a pane on that harness (`oc:`, `opencode:` or `pi:` model value, their
 local twins `lm:`, `lm-opencode:` and `lm-pi:`, `oai:` for OpenAI's own API, or
 `codex:` for the Codex CLI, `kiro:` for the Kiro CLI, `cursor:` for the Cursor CLI) and watch the status dot and the cost panel: if
-both move, the two artifacts are being written correctly. `main/providers.js`
-decodes the OpenRouter prefixes, `main/local.js` the local ones,
-`main/openai.js` `oai:` and `main/codex.js` `codex:`.
+both move, the two artifacts are being written correctly. `main/upstreams/harnesses.js`
+routes every prefix; `main/upstreams/openrouter.js`
+decodes the OpenRouter prefixes, `main/upstreams/local.js` the local ones,
+`main/upstreams/openai.js` `oai:` and `main/upstreams/codex.js` `codex:`.
 
 A Grok pane needs `grok login` first — and until someone has watched one work
 signed in, treat its status line and cost panel as unproven (above).
 
 A Codex pane can be checked without a ChatGPT login at all: point `CODEX_HOME`
-at a directory holding a captured rollout whose `session_meta.cwd` matches, put
-a stub `codex` on `PATH` that just sleeps, and run `codex-agent.js` — it will
-produce the hook-state file and the transcript from that rollout alone.
+at an empty directory, put a stub `codex` on `PATH` that copies a captured
+rollout whose `session_meta.cwd` matches into its `sessions/` and then sleeps,
+and run `codex-agent.js` — it will produce the hook-state file and the
+transcript from that rollout alone. The copy has to come from the stub: a
+rollout already there at launch is taken for another agent's and ignored.

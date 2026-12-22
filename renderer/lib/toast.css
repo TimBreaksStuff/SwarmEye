@@ -6,16 +6,15 @@
 /* toast */
 #toast {
   position: fixed;
-  bottom: 22px;
+  bottom: 56px; /* clears the pane usage footer, 40px tall */
   left: 50%;
   transform: translateX(-50%) translateY(8px);
   background: var(--surface);
-  border: 1px solid var(--err);
-  border-radius: 100px;
+  border: 1px solid var(--border2);
+  border-radius: var(--r-pill);
   color: var(--text);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  letter-spacing: 0.08em;
+  font: var(--fs) var(--font-ui);
+  letter-spacing: 0;
   padding: 9px 18px;
   opacity: 0;
   pointer-events: none;
@@ -23,4 +22,5 @@
   box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
   z-index: 10;
 }
+#toast.error { border-color: var(--err); }
 #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }

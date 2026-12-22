@@ -10,7 +10,7 @@
  * way up; dropping back below a threshold (or the window resetting, which
  * moves resetsAt) re-arms it for the next time. */
 
-import { Topbar } from '../rail/topbar.js';
+import { fmtIn } from './usage-view.js';
 
 const WARN_PCT = 75;
 const CRIT_PCT = 90;
@@ -32,7 +32,7 @@ export function check(snapshot, toast) {
     }
     const level = w.usedPct >= CRIT_PCT ? 2 : w.usedPct >= WARN_PCT ? 1 : 0;
     if (level > state.level) {
-      const resets = w.resetsAt ? ' · resets in ' + Topbar.fmtIn(new Date(w.resetsAt) - Date.now()) : '';
+      const resets = w.resetsAt ? ' · resets in ' + fmtIn(new Date(w.resetsAt) - Date.now()) : '';
       crossed.push(level === 2
         ? `${label} usage ${w.usedPct}% — agents may start failing${resets}`
         : `${label} usage at ${w.usedPct}%${resets}`);

@@ -1,8 +1,6 @@
 /* main/orchestrator.js — the channel a lead agent hands work back through.
  *
- * The coordinator (coordinator.js) splits a sentence without ever seeing the
- * code. A lead agent is the other half of that idea: a real agent in a pane
- * that reads the repo, decides what the work is, and delegates each piece to
+ * A lead agent is a real agent in a pane that reads the repo, decides what the work is, and delegates each piece to
  * a worker on whatever model was picked for workers. The only thing missing
  * was a way for an agent to say "start these" — and an agent's one universal
  * capability is writing a file.
@@ -17,6 +15,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { appendLog } = require('./log');
 
 const PLAN_DIR = '.swarmeye';
 const PLAN_NAME = 'plan.json';
@@ -35,9 +34,9 @@ const PARSE_RETRY_MS = 300;
 
 const watchers = new Map(); // leadSessionId -> { fsw, wsPath, timer, onPlan }
 
-/* Everything the model wrote is re-validated before it can reach task:create:
- * a row is {text, role}, the role is checked against the real table there
- * (roles.has), and the wave is capped whatever the file says. A malformed row
+/* Everything the model wrote is re-validated before it can reach a launch:
+ * a row is {text, role}, the role is checked against the real table by
+ * session:create (roles.has), and the wave is capped whatever the file says. A malformed row
  * is dropped rather than failing the wave — the same rule readAreas uses. */
 function clean(raw) {
   if (!Array.isArray(raw)) return null;
@@ -110,6 +109,12 @@ function watch(sessionId, wsPath, onPlan) {
   } catch {
     return false;
   }
+  // the folder deleted or unmounted under a running lead: an FSWatcher reports
+  // that as an 'error' event, which unheard throws out of the event loop
+  fsw.on('error', (err) => {
+    appendLog(`[orchestrator] plan watch for ${sessionId} stopped: ${err.message}`);
+    unwatch(sessionId);
+  });
   watchers.set(sessionId, { fsw, wsPath, timer: null, onPlan });
   return true;
 }

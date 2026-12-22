@@ -108,6 +108,9 @@ class UpdateChecker {
         if (total) this.onProgress(Math.round((received / total) * 100));
       });
       await pipeline(body, out);
+      // install() copies this over the running app: a connection dropped
+      // mid-transfer must fail here, not ship a truncated executable
+      if (total && received !== total) throw new Error(`download incomplete: ${received} of ${total} bytes`);
       this.downloadedPath = dest;
       this.onReady();
     } catch (err) {

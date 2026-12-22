@@ -1,49 +1,29 @@
-
-
-#logo { margin-right: 0; font-size: 13px; }
-#logo .logo-icon { width: 24px; height: 24px; }
-.tb-ctx-name {
-  color: var(--text);
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 /* ============================== VIEWS ==============================
- * The Task Board and Skills were built before the chrome went flat: capsule
- * mono-caps buttons, translucent blurred cards, an accent glow on anything
- * selected and a mono uppercase page title in accent. Both share
- * .board-head / .kbd-title / .pill, so one section retunes them into the
- * language the top bar, the rail and the panes now speak. */
+ * The Options view's heads and buttons predate the
+ * flat chrome: capsule mono-caps buttons and a mono uppercase title in accent. This
+ * retunes .view-head / .kbd-title / .pill into the language the icon rail, the
+ * left menu and the panes now speak. The Skills screen, which used to share
+ * them, has its own left-rail look in features/skills/skills.css. */
 
-/* padding, and the flat background the hex wash is not part of: the four views
- * sit above body::before (z-index 1), so left transparent they show the grid
- * through every gap between their cards. They read as documents, not chassis. */
-#board,
-#skills-view{
-  padding: 16px 20px;
-  background: var(--bg);
-}
 /* the view's name, not a section head: sentence case, UI face, no accent.
  * The mono uppercase treatment is kept for the small heads *inside* a view,
  * where it matches WORKSPACES and VIEWS in the rail. */
-.board-head .kbd-title,
-#coord-modal-head .kbd-title {
+.view-head .kbd-title {
   font-family: var(--font-ui);
-  font-size: 15px;
+  font-size: var(--fs-lg);
   font-weight: 600;
   letter-spacing: 0;
   text-transform: none;
   color: var(--text);
 }
 
-/* --- one button shape: the top bar's rectangle --- */
+/* --- one button shape: a small rounded rectangle --- */
 .pill {
-  height: 28px;
+  height: var(--ctl-h-xs);
   padding: 0 11px;
   gap: 6px;
   font-family: var(--font-ui);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   font-weight: 500;
   letter-spacing: 0;
   text-transform: none;
@@ -51,7 +31,7 @@
   background: transparent;
   backdrop-filter: none;
   border: 1px solid var(--border2);
-  border-radius: 8px;
+  border-radius: var(--r-sm);
 }
 .pill:hover {
   color: var(--text);
@@ -61,7 +41,7 @@
 /* one filled action per view */
 .pill-primary,
 .pill-primary:hover {
-  height: 28px;
+  height: var(--ctl-h-xs);
   font-weight: 600;
   color: var(--on-accent);
   background: var(--accent);
@@ -69,202 +49,8 @@
   box-shadow: none;
 }
 .pill-primary:hover { filter: brightness(1.08); }
-/* a toggle that is on reads as the top bar's accent chip, not as a second
- * primary button — there is only ever one of those */
-
-#board-archive-btn.pill.active{
-  color: var(--accent-text);
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--border2));
-  box-shadow: none;
-}
-/* − and + are different widths in the UI face, so an auto-width pair rendered
- * two unequal cells. One fixed cell, glyph centred in it. */
-/* --- icons instead of emoji: one 14px box, one stroke weight --- */
-#board button > svg,
-#skills-view button > svg,
-#coord-modal button > svg,
-#session-view button > svg,
-#notif-panel button > svg,
-#board-category-pop button > svg,
-.skill-repo-chevron > svg {
-  width: 14px;
-  height: 14px;
-  flex: none;
-  display: block;
-}
-.board-del,
-.board-card-move,
-.board-card-start,
-.board-card-rerun,
-.board-card-session,
-.arch-del,
-.skill-update-btn,
-.skill-copy-btn,
-.skill-remove-btn,
-.skill-repo-remove-btn,
-.board-archive-delall,
-#board-form-category-manage,
-#session-view-export,
-#session-view-close {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-}
-
-/* --- surfaces: flat, opaque, no glow --- */
-.board-card,
-.skill-row,
-.skills-stat-card,
-#board-form,
-#skills-form,
-#board-stats,
-#coord-modal-box,
-#session-view-box {
-  background: var(--surface);
-  backdrop-filter: none;
-  box-shadow: none;
-}
-#board-form,
-#skills-form,
-#board-stats,
-.skills-stat-card { border-radius: 10px; border-color: var(--border2); }
-
-#coord-modal-box,
-#session-view-box { border-radius: 10px; }
-#board-new-btn:hover,
-#skills-add-btn:hover,
-#board-form-submit:not(:disabled):hover,
-.board-card-start:hover,
-.skill-update-btn:hover { box-shadow: none; }
-
-/* --- section heads inside a view: the rail's WORKSPACES treatment --- */
-.board-stats-title,
-.board-archive-title,
-.skills-stat-label {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-/* --- cards and rows: one row language --- */
-.board-card,
-.skill-row { border-radius: 9px; }
-.board-card.jumpable:hover {
-  background: var(--hover);
-  border-color: var(--border2);
-}
-.board-card-badge,
-.board-card-category,
-.board-card-agent,
-.board-card-branch,
-.skill-repo-badge {
-  font-family: var(--font-ui);
-  font-size: 11px;
-  letter-spacing: 0;
-  text-transform: none;
-  border-radius: 6px;
-}
-/* small square actions, the pane cluster's shape */
-.board-del,
-.board-card-move,
-.board-card-rerun,
-.board-card-session,
-.arch-del,
-.skill-copy-btn,
-.skill-remove-btn,
-#board-form-category-manage {
-  width: 26px;
-  height: 24px;
-  padding: 0;
-  border-radius: 6px;
-  border: 1px solid var(--border2);
-  background: transparent;
-  color: var(--text2);
-}
-.board-card-move:hover,
-.board-card-rerun:hover,
-.board-card-session:hover,
-.skill-copy-btn:hover,
-#board-form-category-manage:hover {
-  color: var(--text);
-  background: var(--hover);
-  border-color: var(--border2);
-}
-.board-card-start,
-.skill-update-btn,
-.skill-repo-remove-btn,
-.board-archive-delall{
-  height: 24px;
-  padding: 0 9px;
-  font-family: var(--font-ui);
-  font-size: 11.5px;
-  font-weight: 500;
-  letter-spacing: 0;
-  text-transform: none;
-  border-radius: 6px;
-}
-.board-archive-delall,
-.skill-repo-remove-btn{ color: var(--text2); border-color: var(--border2); background: transparent; }
-.board-card-start {
-  color: var(--accent-text);
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--border2));
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
-}
-.board-card-start:hover {
-  color: var(--accent-text);
-  background: color-mix(in srgb, var(--accent) 18%, transparent);
-  border-color: color-mix(in srgb, var(--accent) 55%, var(--border2));
-}
-/* destructive controls stay neutral until the cursor is on them — the same
- * deal the pane's close button makes */
-.skill-remove-btn:hover,
-.skill-repo-remove-btn:hover,
-.board-del:hover,
-.arch-del:hover,
-.board-archive-delall:hover {
-  color: var(--err);
-  border-color: color-mix(in srgb, var(--err) 40%, var(--border2));
-  background: color-mix(in srgb, var(--err) 8%, transparent);
-}
-
-/* --- inputs: one field shape --- */
-#skills-search,
-#board-archive-search,
-#skills-form-url,
-.board-filters select,
-.board-archive-filters select,
-#board-category-filter{
-  font-family: var(--font-ui);
-  font-size: 12px;
-  height: 30px;
-  border-radius: 8px;
-  border-color: var(--border2);
-  background: transparent;
-  color: var(--text);
-}
-#skills-search:focus,
-#board-archive-search:focus,
-#skills-form-url:focus { border-color: var(--accent); outline: none; }
-
-/* --- keyboard focus, which the views had on one control --- */
-.pill:focus-visible,
-.board-card:focus-visible,
-.board-del:focus-visible,
-.board-card-move:focus-visible,
-.board-card-start:focus-visible,
-.board-card-rerun:focus-visible,
-.board-card-session:focus-visible,
-.skill-update-btn:focus-visible,
-.skill-copy-btn:focus-visible,
-.skill-remove-btn:focus-visible,
-.skill-repo-remove-btn:focus-visible,
-.board-archive-delall:focus-visible,
-.board-form-actions button:focus-visible,
-#board-form-category-manage:focus-visible {
+/* --- keyboard focus --- */
+.pill:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
@@ -276,8 +62,7 @@
  * take the same opaque-surface treatment. */
 .branch-menu,
 .app-tooltip,
-#rail-menu,
-#board-category-pop {
+#rail-menu {
   background: var(--surface);
   backdrop-filter: none;
 }

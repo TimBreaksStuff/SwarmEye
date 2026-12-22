@@ -1,7 +1,7 @@
 /* ---- Pane: option state, mode/model tables, and the pure formatters ----
  *
  * Split out of the one 2416-line pane.js. The pane's vocabulary — the ⌨ Options mirrors app.js pushes in, the Claude
- * mode/model/effort tables board.js and launcher.js also read off Pane, the
+ * mode/model/effort tables launcher.js and the Options panel also read, the
  * tool sets behind the right-sizing offer, and the small formatters. Nothing
  * here touches a Pane instance.
  */
@@ -53,6 +53,8 @@ export const livePanes = new Set();
 // re-scales itself instead of guessing per model id.
 export const CONTEXT_WINDOW = 200000;
 export const CONTEXT_WINDOW_LARGE = 1000000;
+// past this many tokens the context meter turns red, whatever the window
+export const CONTEXT_HOT = 100000;
 
 /* Claude Code's own Task subagents. They are invisible in a terminal — the
  * parent's pane is where all of their output lands — so the `Task` calls the
@@ -85,6 +87,15 @@ export function fmtWait(ms) {
   return Math.floor(min / 60) + 'h ' + (min % 60) + 'm';
 }
 
+/* Claude Code's permission prompt arrives as a sentence — "Claude needs your
+ * permission to use Edit" — long enough to push the agent's name out of its
+ * own header. The header asks the question; the sentence stays in the tooltip.
+ * Anything that is not a permission prompt passes through unchanged. */
+export function promptLabel(message) {
+  const m = /permission to use (.+?)\.?\s*$/i.exec(message || '');
+  return m ? `Allow ${m[1]}?` : message || '';
+}
+
 /* ---- right-sizing the model ----
  *
  * Tools that only look. An agent that has made this many calls in a row
@@ -115,14 +126,6 @@ export function fmtCost(n) {
   if (!n) return '$0';
   if (n < 0.01) return '<$0.01';
   return '$' + n.toFixed(n >= 100 ? 0 : 2);
-}
-
-export function fmtDuration(ms) {
-  const s = Math.max(0, Math.round(ms / 1000));
-  if (s < 60) return s + 's';
-  const m = Math.floor(s / 60);
-  if (m < 60) return m + 'm' + String(s % 60).padStart(2, '0') + 's';
-  return Math.floor(m / 60) + 'h' + String(m % 60).padStart(2, '0') + 'm';
 }
 
 export const IDLE_AFTER_MS = 2500;
@@ -205,8 +208,8 @@ export const AUTO_ACCEPT_DIALOGS = [
  * *these* arrays, and `openrouter.js` splices catalog rows straight into
  * `MODELS`, which is why a key saved mid-session reaches every picker. Filling
  * them in place keeps all of that true. `boot.js` calls `installModels` before
- * a single feature module is imported, because the board and the Options panel
- * build their selects the moment they are evaluated.
+ * a single feature module is imported, because the launch card and the Options
+ * panel build their selects the moment they are evaluated.
  *
  * Every label names who is billed. An OpenRouter row sits in the same list and
  * costs money per token on a key you pasted, while these run on the Claude
@@ -244,8 +247,8 @@ function agentPath(p) {
 }
 
 /* Every file a drop carries, as agent-side paths a shell can take verbatim —
- * quoted where the path has a space. Shared by the terminal drop target and
- * the board's task box; both bail when it comes back empty. */
+ * quoted where the path has a space. Used by the terminal drop target, which
+ * bails when it comes back empty. */
 export function droppedPaths(e) {
   return [...e.dataTransfer.files]
     .map((f) => window.swarm.pathForFile(f))

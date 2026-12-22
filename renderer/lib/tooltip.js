@@ -2,7 +2,7 @@
  * Elements opt in via data-tip="..." instead of the native title attribute,
  * so every hint renders with SwarmEye's own look instead of the OS/Chromium
  * tooltip. One delegated listener pair covers dynamically-added elements
- * (board cards, panes, skill rows, …) with no per-element wiring needed. */
+ * (panes, skill rows, …) with no per-element wiring needed. */
 (() => {
   const SHOW_DELAY = 450;
   let el = null;

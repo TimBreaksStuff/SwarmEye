@@ -22,6 +22,6 @@ returns nothing — it enqueues, and the caller is never the one waiting.
 
 ## How to test
 
-**Options → Notifications**, pick each sound — the picker previews it. For the
+**Settings → Notifications**, pick each sound — the picker previews it. For the
 voice, turn **Spoken notifications** on and let two agents finish within a few
 seconds of each other: both must be announced in full, one after the other.

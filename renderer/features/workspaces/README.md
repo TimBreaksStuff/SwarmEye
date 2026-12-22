@@ -20,11 +20,20 @@ running, and would otherwise be orphaned.
 
 `init(ctx)`, then `selectWorkspace(id)`, `addWorkspace()`,
 `removeWorkspace(id, btn)`, `renameWorkspace(id, name)`,
+`setWorkspaceColor(id, color)`,
 `reorderWorkspaces(dragId, targetId, before)`, `cycleWorkspace(dir)` and
 `killSessionChecked(id)`.
 
 `ctx` is `{ state, grid, syncGrid, syncChrome, panesForWs }` — `app.js` owns
 the state and the two repaints; this owns what happens to the list.
+
+`selectWorkspace` is also the way out of the "All agents" overview
+(`features/overview/`): it ends the overview first, and re-selecting the
+workspace that was already selected is then not a no-op.
+
+`setWorkspaceColor` takes only a colour from main's palette
+(`main/wscolors.js`, handed over in `config:get` as `workspaceColors`); main
+refuses any other.
 
 `killSessionChecked` is here rather than with the agent lifecycle because the
 only thing it adds over `window.swarm.killSession` is the toast for *"main

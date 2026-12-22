@@ -21,7 +21,7 @@ export const Scope = {
   menuEl: null,
 
   /* What the workspace's own `.swarmeye/areas.json` carves it into — "Agent
-   * pane", "Task board" — each several paths at once, which is the unit work
+   * pane", "Skills screen" — each several paths at once, which is the unit work
    * actually arrives in. A workspace without the file has none, and the
    * folder list below is all there is to pick from. */
   areas(workspaceId) {

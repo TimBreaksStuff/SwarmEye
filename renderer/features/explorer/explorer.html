@@ -1,22 +1,33 @@
 <!-- renderer/features/explorer/explorer.html — the file explorer dock. -->
 
 <template data-mount="explorer">
-<aside id="explorer" hidden>
+<aside id="explorer" aria-label="Files" hidden>
   <div id="explorer-resizer" data-tip="Drag to resize the file explorer"></div>
   <div id="explorer-body">
     <div id="explorer-bar">
-      <span id="explorer-title"></span>
+      <div id="explorer-head">
+        <h2 id="explorer-heading">Files</h2>
+        <div id="explorer-title"></div>
+      </div>
       <button id="explorer-new-file" data-tip="New file in the selected folder" aria-label="New file"></button>
       <button id="explorer-new-dir" data-tip="New folder in the selected folder" aria-label="New folder"></button>
-      <button id="explorer-refresh" data-tip="Reload the tree" aria-label="Reload"></button>
-      <button id="explorer-close" data-tip="Close the file explorer" aria-label="Close"></button>
+      <button id="explorer-refresh" data-tip="Reload the tree" aria-label="Refresh"></button>
+      <button id="explorer-close" data-tip="Close the file explorer" aria-label="Close files panel"></button>
     </div>
     <form id="explorer-new" hidden>
       <span id="explorer-new-label"></span>
       <input id="explorer-new-name" spellcheck="false" autocomplete="off" />
     </form>
-    <div id="explorer-tree" role="tree"></div>
+    <label id="explorer-filter">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <input id="explorer-filter-input" placeholder="Filter files…" aria-label="Filter files" spellcheck="false" autocomplete="off" />
+    </label>
+    <div id="explorer-tree" role="tree" aria-label="Workspace files"></div>
     <div id="explorer-msg" class="explorer-msg" hidden></div>
+    <div id="explorer-foot">
+      <span id="explorer-count"></span>
+      <span id="explorer-sel"></span>
+    </div>
     <section id="explorer-editor" hidden>
       <div id="explorer-file-bar">
         <span id="explorer-file-name"></span>

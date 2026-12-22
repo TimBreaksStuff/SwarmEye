@@ -1,7 +1,7 @@
 /* Preview dock backend: find the workspace's dev server, or start one.
  *
- * Probe first — an agent that already ran `npm run dev` in its own pane owns a
- * server we must not duplicate. Only when nothing answers do we start one, in
+ * The address this workspace last had is probed first — a server still up there
+ * must not be duplicated. Only when that does not answer do we start one, in
  * its own tmux session on the swarmeye server, so it survives an app restart
  * and can be killed by name like any agent.
  * Exposes { resolve, stop }. */
@@ -12,8 +12,7 @@ const http = require('http');
 const { exec, toShellPath, shQuote } = require('./platform');
 // same tmux server as the agents — the socket/conf must never drift apart,
 // or preview sessions stop being reconciled and killed with the rest
-const { TMUX, startServer } = require('./sessions');
-const PORTS = [3000, 5173, 8080, 4200, 8000, 1420];
+const { TMUX, startServer } = require('./tmux');
 const PROBE_MS = 400;
 const START_TRIES = 30; // ~15s: a cold vite is fast, a cold next is not
 const URL_RE = /https?:\/\/(?:localhost|127\.0\.0\.1):\d{2,5}\S*/;
@@ -93,13 +92,11 @@ async function start(dir, workspaceId) {
   return { ok: false, reason: 'no-url', script };
 }
 
-/* preferred is whatever the dock last had up for this workspace — it gets
- * probed first so a remembered non-standard port keeps working */
+/* preferred is whatever the dock last had up for this workspace. No other port
+ * is probed: whatever answers there may be another workspace's server. */
 async function resolve(dir, workspaceId, preferred) {
-  const ports = [portOf(preferred), ...PORTS].filter((p, i, a) => p && a.indexOf(p) === i);
-  for (const port of ports) {
-    if (await answers(port)) return { ok: true, url: `http://localhost:${port}/` };
-  }
+  const port = portOf(preferred);
+  if (port && await answers(port)) return { ok: true, url: `http://localhost:${port}/` };
   return start(dir, workspaceId);
 }
 

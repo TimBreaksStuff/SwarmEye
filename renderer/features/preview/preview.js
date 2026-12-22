@@ -5,6 +5,7 @@
  * Exposes window.Preview. */
 
 import { dragWidth } from '../../lib/dom.js';
+import { Icons } from '../../lib/icons.js';
 
 export const Preview = (() => {
   const el = document.getElementById('preview');
@@ -15,7 +16,6 @@ export const Preview = (() => {
   const resizerEl = document.getElementById('preview-resizer');
   const autoEl = document.getElementById('preview-auto');
 
-  const DEFAULT_URL = 'http://localhost:3000';
   const MIN_WIDTH = 320;
   // a dev server rebuilds after the agent's last write — reloading on the Stop
   // itself would show the page as it was before the change
@@ -81,7 +81,8 @@ export const Preview = (() => {
   }
 
   /* opening the dock shouldn't require having started the dev server by hand:
-   * main probes the usual ports, and only starts `npm run dev` if none answer */
+   * main probes the address this workspace last had, and starts `npm run dev`
+   * if that does not answer */
   const REASONS = {
     'no-workspace': 'open a workspace first',
     'no-script': 'no dev/start/serve script in package.json — type an address above',
@@ -106,13 +107,16 @@ export const Preview = (() => {
     }
   }
 
+  /* '' when this workspace never had one: a guessed port could be another
+   * workspace's server. */
   function storedUrl() {
-    return localStorage.getItem(urlKey(workspaceId)) || DEFAULT_URL;
+    return localStorage.getItem(urlKey(workspaceId)) || '';
   }
 
   function toggle(show) {
     el.hidden = !show;
     btnEl.classList.toggle('active', show);
+    btnEl.setAttribute('aria-pressed', String(show));
     if (!show) {
       // closing mid-resolve cancels main's ~15s poll (and kills the server it
       // just started); a server already up is left alone for the next open
@@ -166,6 +170,10 @@ export const Preview = (() => {
     // drag the left edge to resize; the width is one setting for all workspaces
     dragWidth(resizerEl, el, { key: 'swarmeye.previewWidth', min: MIN_WIDTH });
 
+    for (const [id, icon] of [['preview-back', 'back'], ['preview-fwd', 'forward'],
+      ['preview-reload', 'refresh'], ['preview-external', 'external'], ['preview-close', 'close']]) {
+      Icons.set(document.getElementById(id), icon);
+    }
     btnEl.addEventListener('click', () => toggle(el.hidden));
     document.getElementById('preview-close').addEventListener('click', () => toggle(false));
     document.getElementById('preview-reload').addEventListener('click', () => {

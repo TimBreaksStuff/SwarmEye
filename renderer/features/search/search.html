@@ -1,0 +1,11 @@
+<!-- renderer/features/search/search.html — the sidebar's search field. It
+     mounts inside the rail's top row (features/rail/rail.html), beside
+     + Agent. search.js filters the workspace list; the key hint is filled in
+     there too, because only the renderer knows which platform it is on. -->
+<template data-mount="search">
+  <label id="search-box">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+    <input id="search-input" type="search" placeholder="Search agents" aria-label="Search agents and workspaces" autocomplete="off" spellcheck="false">
+    <kbd id="search-kbd"></kbd>
+  </label>
+</template>

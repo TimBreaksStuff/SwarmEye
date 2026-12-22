@@ -32,8 +32,8 @@ const MAX_LEN = 400;
 
 /* What a scope names, or null if it names nothing: this is what turns
  * renderer text (or a line of the areas file) into a path main will act on.
- * A folder or a single file — an area is often one of each, `board.js` beside
- * `features/board/`. */
+ * A folder or a single file — an area is often one of each, `launch.js` beside
+ * `features/addagent/`. */
 function resolve(root, rel) {
   const raw = String(rel || '').replace(/\/+$/, '');
   if (!raw || raw.length > MAX_LEN) return null;
@@ -82,7 +82,7 @@ function denyRules(root, rels) {
   const walk = (dir, prefix) => {
     /* what this level may hold: the next segment of every allowed path still
      * running through here, mapped to whether the path *ends* on it — one
-     * area can name both `renderer/features/board` and a single file,
+     * area can name both `renderer/features/addagent` and a single file,
      * so a segment can be an endpoint and a waypoint at once. */
     const allowed = new Map();
     for (const parts of wanted) {
@@ -117,7 +117,7 @@ function denyRules(root, rels) {
 
 /* The workspace's own areas: `.swarmeye/areas.json`, beside the notebook — a
  * plain name -> paths map the repo carries, which anyone (an agent included)
- * can edit. A folder is rarely the unit work arrives in; "the task board" is
+ * can edit. A folder is rarely the unit work arrives in; "the Skills screen" is
  * a view file plus a stylesheet, and only the repo knows how it is carved up.
  *
  * Anything malformed is dropped rather than rejecting the file: a typo in one

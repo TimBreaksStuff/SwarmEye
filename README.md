@@ -4,41 +4,50 @@ A desktop cockpit for many parallel [Claude Code](https://claude.com/claude-code
 
 No accounts, no backend, no telemetry. SwarmEye rides your existing Claude Code login; the usage widget reads that OAuth token read-only and talks only to `api.anthropic.com`.
 
-📖 **[Full documentation](docs/README.md)** — features, task board, skills, every option, shortcuts, troubleshooting.
+📖 **[Full documentation](docs/README.md)** — features, orchestrator, skills, every option, shortcuts, troubleshooting.
 
-![SwarmEye running four Claude Code agents in a 2x2 grid of terminal panes, with the workspace rail and usage gauges down the left side](docs/images/swarmeye.png)
+![SwarmEye with four Claude Code agents in a 2x2 grid; one glows amber because it is waiting for a permission prompt, and the left menu lists the agents under each workspace](docs/images/swarmeye.png)
 
 ---
 
 ## Status
 
-**3.2.0.** Windows (WSL) and macOS. Claude Code, plus OpenRouter through SwarmEye's own clean agent or [opencode](https://opencode.ai) / [pi](https://pi.dev), plus any OpenAI-compatible server of your own.
+**3.105.0.** Windows (WSL) and macOS. Agents run on Claude Code, on OpenRouter or OpenAI with your own key, on your ChatGPT, SuperGrok / X Premium, Kiro or Cursor plan through that vendor's CLI, or on any OpenAI-compatible server of your own.
 
-Recently solid:
+Recently added:
 
-- **A file explorer.** The folder button in the top bar opens the workspace's tree beside the grid — `.gitignore`d files hidden — with a plain editor for the file you click, Cmd/Ctrl+S to save, and new file / new folder. If an agent changed the file since you opened it, saving asks before overwriting. It can sit next to the preview dock.
-- **The bell is a timeline.** Agent events hang off a thread — a coloured dot per event, day headings above each run — so a glance tells you what happened *when*. The docked panel is the same timeline widened, not a second design.
-- **The rail's workspaces fold open into their agents** — the same "working" animation the pane header uses, a one-line summary of what each agent was asked to do, click to jump to its pane. Right-click a workspace to start 1–5 agents straight into it, open its folder in Explorer / Finder, rename it or remove it.
-- **A swarm spread across workspaces stops paying for the panes nobody is looking at.** Agents off screen batch their output far less often — the same bytes, a fifteenth of the renderer wake-ups.
-- **Reduce transparency** (Options → Appearance) flattens every translucent surface, including the window material. Worth ticking under Native Apple style on a big swarm.
-- **The preview dock reloads itself** 1.5 seconds after an agent in that workspace finishes a turn — untick `auto` beside the reload button to stop it.
-- **A smaller surface.** History, the Swarm View, the swarm map, the Activity popover, workspace notes, prompt history, the roles editor, the review popover, workspace colours, pinning, per-agent worktrees, the message-to-agents composer and the search across all agents are gone.
+- **Closing an agent never loses work.** With git worktrees on, changes that can't be merged stay on their branch and the message says why.
+- **One layout for the whole app.** A dark icon rail, a left menu with search (`Ctrl+K`), and matching headers in Settings, Skills, Files, Preview and Notifications.
+- **Settings is a full view**, one section at a time, with a **Find a setting** box that searches all of them.
+- **Notifications, Files and Preview are columns** beside the grid. All three can be open at once.
+- **All agents** (`Ctrl+Shift+A`) shows every workspace's panes in one grid, each in its workspace's colour.
+- **Skills update together**, and a skill repo that moved on GitHub is relinked by itself.
+
+See also the [changelog](CHANGELOG.md).
 
 ---
 
 ## What it does
 
-**Agents.** As many panes as you want, auto-arranged or placed by hand. Launch as Builder, Reviewer, Scout or Planner — a short prompt plus the model that job is worth. `Ctrl+M` copies the agent you're in (same model, CLI, effort, role, permissions). Live state comes from Claude Code's hooks: working (tool and file), waiting on you, or done. A blocked pane glows and shows how long it has waited; `Ctrl+.` jumps to whoever has waited longest. A `▸ n` chip counts Task subagents. Pick `plan` mid-run to stop edits. An Opus pane on a long read-only streak offers `→ Haiku`.
+**Agents.** As many panes as you want, auto-arranged or placed by hand. Launch as Builder, Reviewer, Scout or Planner — a short prompt plus the model that job is worth. `Ctrl+M` copies the agent you're in (same model, CLI, effort, role, permissions). Live state comes from Claude Code's hooks: working (tool and file), waiting on you, or done. A blocked pane glows amber and shows how long it has waited, and `Ctrl+.` jumps to whoever has waited longest. A `▸ n` chip counts Task subagents. Pick `plan` mid-run to stop edits. An Opus pane on a long read-only streak offers `→ Haiku`.
 
-**Work.** Each folder is a rail tile; the selected one is where new agents start. The coordinator splits a request into role-assigned tasks you can edit before anything runs. The orchestrator is one lead that plans and a crew of cheaper workers sharing one pane slot. The task board queues work with model, effort, priority and schedule, and chains follow-ups (`build → review → fix`); three failed starts leaves the task pending with `▶` to retry.
+![The launch card: pick how many agents to start and the provider, model, effort, focus, permissions and scope they start with](docs/images/launch-card.png)
 
-**Models.** Every Claude tier in every picker — Sonnet, Opus, Haiku, Fable, `opusplan`, `opus[1m]` / `sonnet[1m]` — each labelled so a subscription tier isn't mistaken for OpenRouter. Paste one openrouter.ai key and every picker grows the catalog (Kimi, Qwen, GLM, GPT, Grok, …). Those agents run through your key, with catalog pricing in the cost panel and today's spend / remaining credits in the rail. Each one is a **clean agent** (SwarmEye's own CLI) unless you hand the same model to opencode or pi. The empty-workspace launch card can start a whole swarm on any of the three. Point ⚙ Options at an OpenAI-compatible server of your own — vLLM, Ollama, llama.cpp — and its models join the same pickers under **Local**, run in any of the same three harnesses, cost nothing and never leave your network; a frontier lead with local workers under it is what the orchestrator was built for.
+**Work.** Each folder is a workspace in the left menu; the selected one is where new agents start. The orchestrator is one lead that plans and a crew of cheaper workers sharing one pane slot; workers start at once up to the agent cap, and the lead hears which rows didn't fit.
+
+![An orchestrator's lead agent reviewing the reports of its two finished workers](docs/images/orchestrator.png)
+
+**Models.** Every Claude tier in every picker — Sonnet, Opus, Haiku, Fable, `opusplan`, `opus[1m]` / `sonnet[1m]` — each labelled so a subscription tier isn't mistaken for OpenRouter. Paste one openrouter.ai key and every picker grows the catalog (Kimi, Qwen, GLM, GPT, Grok, …). Those agents run through your key, with catalog pricing in the cost panel and today's spend / remaining credits in the rail. Each one is a **clean agent** (SwarmEye's own CLI) unless you hand the same model to opencode or pi. The empty-workspace launch card can start a whole swarm on any of the three. Point ⚙ Settings → Model providers at an OpenAI-compatible server of your own — vLLM, Ollama, llama.cpp — and its models join the same pickers under **Local**, run in any of the same three harnesses, cost nothing and never leave your network; a frontier lead with local workers under it is what the orchestrator was built for.
 
 **Code.** Scope an agent to an area (from `.swarmeye/areas.json`) or a folder — it can still read the repo, but Claude Code deny rules block edits outside, even in `auto`. The git chip shows the branch, and lists every branch to check out or create.
 
-**Around the swarm.** The preview dock is the workspace's localhost dev server, reloading itself when an agent there finishes. Skills install from GitHub or show the ones agents wrote. Notifications (optionally spoken) fire when an agent finishes or needs you; approve/deny from the bell. Paste a Telegram bot token under ⚙ Options → Setup and the same events reach your phone — reply to one of those messages and your answer is typed into that agent, so a swarm that stops to ask a question doesn't wait for you to be at the machine. The bot takes commands too: `/ws` picks a workspace with a tap, `/new <prompt>` starts an agent there (a reply to its `🚀 started` message is its next prompt), `/agents` lists who is running and whether they are waiting on you, `/usage` shows your Anthropic session and weekly limits plus OpenRouter and Grok spend. Replying `/exit` to an agent quits it and closes its window. The paper plane beside the bell pauses and resumes that forwarding. Agents live in a dedicated tmux server, so quitting only detaches them. Fifteen colour themes, plus a **Native Apple style** on macOS that follows System Settings, and a **Reduce transparency** option that flattens every translucent surface — worth ticking under that style on a big swarm. The app checks GitHub Releases and updates in one click.
+![One agent beside the Preview dock, which shows the demo shop it just changed, and the Files dock](docs/images/files-preview.png)
 
-The left rail shows the real 5-hour and weekly Claude limits, plus OpenRouter spend if you have a key and, once Grok is connected, what your grok sessions on this machine have cost inside the current usage period with the countdown to its reset — figures rather than a percentage, because x.ai reports no allowance number for a subscription. Each workspace there folds open into the agents running inside it — the same working animation the pane header shows, the amber pulse when it wants you, and a one-line summary of its task; click a row to jump to that pane. Drag the rail's right border — or click it, or the panel button beside the SWARMEYE mark — to switch between the icon rail and the wide one; Task Board and Skills sit side by side at its foot. Each pane has a cost & context panel (fill, spend, cache hit rate, generation speed, tokens per turn) from the transcript — no extra API calls. The speed is the newest turn's output tokens per second: a llama.cpp server's own decode rate for a clean agent, wall-clock across the response for opencode and pi, and nothing at all on Claude Code, which reports no timing. Claude Code's own diff sidebar is closed as each agent starts — it costs a pane half its width — and ⌨ Options → **Claude diff sidebar** leaves it open instead.
+**Around the swarm.** The preview dock is the workspace's localhost dev server, reloading itself when an agent there finishes. The Files dock is the workspace's tree with a plain editor; if an agent changed a file since you opened it, saving asks before overwriting. Skills install from GitHub or show the ones agents wrote. Notifications (optionally spoken) fire when an agent finishes or needs you; approve/deny from the bell. Paste a Telegram bot token under ⚙ Settings → Setup & integrations and the same events reach your phone — reply to one of those messages and your answer is typed into that agent, so a swarm that stops to ask a question doesn't wait for you to be at the machine. The bot takes commands too: `/ws` picks a workspace with a tap, `/new <prompt>` starts an agent there (a reply to its `🚀 started` message is its next prompt), `/agents` lists who is running and whether they are waiting on you, `/usage` shows your Anthropic session and weekly limits plus OpenRouter and Grok spend. Replying `/exit` to an agent quits it and closes its window. The paper plane beside the bell pauses and resumes that forwarding. Agents live in a dedicated tmux server, so quitting only detaches them. Six colour themes, plus a **Native Apple style** on macOS that follows System Settings, and a **Reduce transparency** option that flattens every translucent surface — worth ticking under that style on a big swarm. The app checks GitHub Releases and updates in one click.
+
+The dark icon rail on the window edge holds the logo, the left-menu toggle, Preview, Files, Skills, the bell and Settings; the left menu beside it starts with a search field (Ctrl/⌘+K filters workspaces and agents) and the + New agent button, and its usage card at the bottom shows the real 5-hour and weekly Claude limits, plus OpenRouter spend if you have a key and, once Grok is connected, what your grok sessions on this machine have cost inside the current usage period with the countdown to its reset — figures rather than a percentage, because x.ai reports no allowance number for a subscription. Each workspace there folds open into the agents running inside it — the same working animation the pane header shows, the amber pulse when it wants you, and a one-line summary of its task; click a row to jump to that pane. Drag the left menu's right border — or click it, or the panel button under the mark — to switch between the narrow and the wide one; Skills is the block icon in the icon rail, under Files. Settings (at the foot of the rail) opens the same way, as a full view in the grid's place: a section nav on the left — Appearance, Agents & panes, New agent defaults, Notifications, Setup & integrations, Model providers, Keyboard shortcuts — that remembers the last one you opened, one section on the right, and a **Find a setting** box that searches all of them. Over the grid, a breadcrumb names the workspace a new agent lands in. Each pane has a cost & context panel (fill, spend, cache hit rate, generation speed, tokens per turn) from the transcript — no extra API calls. The speed is the newest turn's output tokens per second: a llama.cpp server's own decode rate for a clean agent, wall-clock across the response for opencode and pi, and nothing at all on Claude Code, which reports no timing. Claude Code's own diff sidebar is closed as each agent starts — it costs a pane half its width — and ⚙ Settings → **Claude diff sidebar** leaves it open instead.
+
+![Settings on the Appearance section: colour themes, usage meters and text sizes](docs/images/settings.png)
 
 ---
 
@@ -105,9 +114,9 @@ macOS asks for microphone permission the first time you use dictation. The app i
 
 ### First run
 
-Click `+ Add workspace` in the left rail. An empty workspace shows a **launch card**: pick a swarm size (1–12), check **Provider · Model · Effort · Focus · Permissions** (pre-filled from ⚙ Options — Provider swaps Claude's tiers, the OpenRouter catalog, OpenAI's own models, your ChatGPT subscription through the Codex CLI, your X subscription through the Grok CLI, your Kiro plan through AWS's Kiro CLI (sign in with `kiro-cli login`, then **Connect** in ⚙ Options), your Cursor plan through the Cursor CLI (`cursor-agent login`, then **Connect**), and your own local endpoint, and **Harness** launches the whole swarm on clean, opencode or pi — on OpenRouter and your own endpoint; on either subscription it offers that subscription's own CLI, opencode or pi instead, with opencode and pi using their own login for it (`opencode auth login`, or `/login` inside pi), and `Launch N agents`. `+ Agent` still adds them one at a time, with the role picker.
+Click the `+` beside **Workspaces** in the left menu. An empty workspace shows a **launch card**: pick a swarm size (1–12), check **Provider · Model · Effort · Focus · Permissions** (pre-filled from ⚙ Settings — Provider swaps Claude's tiers, the OpenRouter catalog, OpenAI's own models, your ChatGPT subscription through the Codex CLI, your X subscription through the Grok CLI, your Kiro plan through AWS's Kiro CLI (sign in with `kiro-cli login`, then **Connect** in ⚙ Settings → Model providers), your Cursor plan through the Cursor CLI (`cursor-agent login`, then **Connect**), and your own local endpoint, and **Harness** launches the whole swarm on clean, opencode or pi — on OpenRouter and your own endpoint; on either subscription it offers that subscription's own CLI, opencode or pi instead, with opencode and pi using their own login for it (`opencode auth login`, or `/login` inside pi), and **Scope** limits edits to one area or folder), then `Launch N agents`. The `+` beside the search field still adds them one at a time, with the role picker.
 
-Name one markdown file under ⚙ Options → **Standard CLAUDE.md** and every folder you add from then on gets a copy of it as its `CLAUDE.md` — a folder that already has one keeps it. Claude Code reads that file by itself; OpenRouter agents are handed it in their system prompt.
+Name one markdown file under ⚙ Settings → **Standard CLAUDE.md** and every folder you add from then on gets a copy of it as its `CLAUDE.md` — a folder that already has one keeps it. Claude Code reads that file by itself; OpenRouter agents are handed it in their system prompt.
 
 ---
 
@@ -115,7 +124,7 @@ Name one markdown file under ⚙ Options → **Standard CLAUDE.md** and every fo
 
 Not part of `npm install` — a Python virtualenv plus a ~465 MB [faster-whisper](https://github.com/SYSTRAN/faster-whisper) model. Everything runs locally; **audio never leaves your machine**.
 
-- **In-app:** ⚙ Options → **Dictation engine** → **Install**. The mic works afterwards without restarting.
+- **In-app:** ⚙ Settings → **Dictation engine** → **Install**. The mic works afterwards without restarting.
 - **Terminal:** `npm run setup:stt` (macOS) or `npm run setup:stt:win` (runs the same script inside WSL). On a slow CPU, `npm run setup:stt -- base` fetches a smaller model.
 
 Both routes install into `~/.local/share/swarmeye/stt` (~680 MB — delete that folder to undo). Missing prerequisites are reported with the exact command to fix them. [How to use it →](docs/README.md#voice-dictation)
@@ -142,14 +151,15 @@ scripts/              setup, publish, and the dev tools below
 
 `index.html` is the shell and nothing else: an area's markup lives beside its code as `features/<area>/<area>.html`, and `renderer/lib/fragments.js` mounts it before any module runs.
 
-There is no test runner and no linter — verifying means running the app and looking. Two scripts do the part of looking that a script can:
+There is no linter. `npm test` runs the unit tests for the main process, the agent CLIs and the pure renderer modules (they live in the source repository's `test/`). For the interface, verifying means running the app and looking; three scripts do the part of looking that a script can:
 
 ```
+node scripts/check-imports.js                   # every name a renderer module uses resolves
 node scripts/boot-check.js                      # exit 1 on any uncaught error
 node scripts/style-snapshot.js --cascade a.json # prove a CSS move changed nothing
 ```
 
-`boot-check` boots the app on a throwaway profile and fails on an uncaught exception, a `console.error`, a resource that would not load, or a renderer that painted but never finished booting — run it after anything structural. `style-snapshot --cascade` dumps, per CSS property, the ordered list of every declaration touching it, so an unchanged sequence proves an unchanged winner for every element, including the ones built at runtime. Both are documented in [`scripts/README.md`](scripts/README.md); the stylesheet rules they enforce are in `renderer/styles/README.md`.
+`boot-check` boots the app on a throwaway profile and fails on an uncaught exception, a `console.error`, a resource that would not load, or a renderer that painted but never finished booting — run it after anything structural. `style-snapshot --cascade` dumps, per CSS property, the ordered list of every declaration touching it, so an unchanged sequence proves an unchanged winner for every element, including the ones built at runtime. All three are documented in [`scripts/README.md`](scripts/README.md); the stylesheet rules they enforce are in `renderer/styles/README.md`.
 
 ---
 

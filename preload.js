@@ -10,10 +10,9 @@ contextBridge.exposeInMainWorld('swarm', {
   removeWorkspace: (id) => ipcRenderer.invoke('workspace:remove', id),
   reorderWorkspaces: (ids) => ipcRenderer.invoke('workspace:reorder', ids),
   renameWorkspace: (id, name) => ipcRenderer.invoke('workspace:rename', { id, name }),
+  setWorkspaceColor: (id, color) => ipcRenderer.invoke('workspace:set-color', { id, color }),
   selectWorkspace: (id) => ipcRenderer.invoke('workspace:select', id),
   openWorkspaceFolder: (id) => ipcRenderer.invoke('workspace:open-folder', id),
-  addWorkspaceCategory: (id, name) => ipcRenderer.invoke('workspace:add-category', { id, name }),
-  removeWorkspaceCategory: (id, name) => ipcRenderer.invoke('workspace:remove-category', { id, name }),
   // the workspace notebook — main resolves the file from the id
   resolvePreview: (workspaceId, preferred) => ipcRenderer.invoke('preview:resolve', { workspaceId, preferred }),
   stopPreview: (workspaceId) => ipcRenderer.invoke('preview:stop', { workspaceId }),
@@ -24,7 +23,6 @@ contextBridge.exposeInMainWorld('swarm', {
     ipcRenderer.invoke('files:write', { workspaceId, rel, text, mtimeMs, force }),
   createEntry: (workspaceId, dirRel, name, kind) =>
     ipcRenderer.invoke('files:create', { workspaceId, dirRel, name, kind }),
-  setAutoUsageLimit: (n) => ipcRenderer.invoke('config:set-auto-usage-limit', n),
   setSkipPermissions: (on) => ipcRenderer.invoke('config:set-skip-permissions', on),
   setWorktrees: (on) => ipcRenderer.invoke('config:set-worktrees', on),
   // macOS "Native Apple style": main only needs it to pick the window frame at
@@ -37,13 +35,6 @@ contextBridge.exposeInMainWorld('swarm', {
   pickTemplate: () => ipcRenderer.invoke('template:pick'),
   clearTemplate: () => ipcRenderer.invoke('template:clear'),
 
-  createTask: (payload) => ipcRenderer.invoke('task:create', payload),
-  updateTask: (id, patch) => ipcRenderer.invoke('task:update', { id, patch }),
-  deleteTask: (id) => ipcRenderer.invoke('task:delete', id),
-  purgeTask: (id) => ipcRenderer.invoke('task:purge', id),
-  purgeAllTasks: () => ipcRenderer.invoke('task:purge-all'),
-  taskLog: (id) => ipcRenderer.invoke('task:log', id),
-  splitTask: (text, workspaceId) => ipcRenderer.invoke('coordinator:split', { text, workspaceId }),
   // a lead agent's plan file: watch it while its pane lives, and take each
   // wave of subtasks back through onOrchestratorPlan below
   watchPlan: (sessionId, workspaceId) => ipcRenderer.invoke('orchestrator:watch', { sessionId, workspaceId }),
@@ -65,7 +56,6 @@ contextBridge.exposeInMainWorld('swarm', {
   reattachSession: (id, cols, rows) => ipcRenderer.invoke('session:reattach', { id, cols, rows }),
   renameSession: (id, name) => ipcRenderer.invoke('session:rename', { id, name }),
   setLastCommand: (id, cmd) => ipcRenderer.invoke('session:set-last-command', { id, cmd }),
-  exportSession: (name, text) => ipcRenderer.invoke('session:export', { name, text }),
   writeSession: (id, data) => ipcRenderer.send('session:write', { id, data }),
   resizeSession: (id, cols, rows) => ipcRenderer.send('session:resize', { id, cols, rows }),
   killSession: (id) => ipcRenderer.invoke('session:kill', { id }),
@@ -134,19 +124,11 @@ contextBridge.exposeInMainWorld('swarm', {
   openaiSetKey: (key) => ipcRenderer.invoke('openai:set-key', key),
   openaiClearKey: () => ipcRenderer.invoke('openai:clear-key'),
   openaiRefresh: () => ipcRenderer.invoke('openai:refresh'),
-  codexStatus: () => ipcRenderer.invoke('codex:status'),
-  codexRefresh: () => ipcRenderer.invoke('codex:refresh'),
-  codexClear: () => ipcRenderer.invoke('codex:clear'),
-  grokStatus: () => ipcRenderer.invoke('grok:status'),
-  grokRefresh: () => ipcRenderer.invoke('grok:refresh'),
-  grokClear: () => ipcRenderer.invoke('grok:clear'),
+  // the login-owned CLIs (codex, grok, kiro, cursor), keyed by harness id
+  harnessStatus: (id) => ipcRenderer.invoke('harness:status', id),
+  harnessRefresh: (id) => ipcRenderer.invoke('harness:refresh', id),
+  harnessClear: (id) => ipcRenderer.invoke('harness:clear', id),
   grokUsage: () => ipcRenderer.invoke('grok:usage'),
-  kiroStatus: () => ipcRenderer.invoke('kiro:status'),
-  kiroRefresh: () => ipcRenderer.invoke('kiro:refresh'),
-  kiroClear: () => ipcRenderer.invoke('kiro:clear'),
-  cursorStatus: () => ipcRenderer.invoke('cursor:status'),
-  cursorRefresh: () => ipcRenderer.invoke('cursor:refresh'),
-  cursorClear: () => ipcRenderer.invoke('cursor:clear'),
   // the Telegram bridge: the token goes up and never comes back down
   telegramStatus: () => ipcRenderer.invoke('telegram:status'),
   telegramSetToken: (token) => ipcRenderer.invoke('telegram:set-token', token),

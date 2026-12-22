@@ -1,6 +1,5 @@
 /* The orchestrator's launch card, and the workers chip it hangs on the lead's
- * pane header. Same modal chrome as the coordinator's — a dim backdrop, and a
- * box the module places and the user can resize. Loaded after chrome-clean.css
+ * pane header. A dim backdrop, and a box the module places and the user can resize. Loaded after chrome-clean.css
  * because the box carries its own flat-popover treatment. */
 
 #orch-pop {
@@ -29,7 +28,7 @@
   resize: both;
   padding: 14px 16px 20px; /* the deeper bottom is the resize grip's room */
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--r-lg);
   background: var(--surface);
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
 }
@@ -45,11 +44,19 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-weight: 650;
+  letter-spacing: -0.01em;
 }
 .orch-meta {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  color: var(--muted);
+  font: 400 var(--fs-sm) var(--font-ui);
+  color: var(--text2);
+}
+/* Close and Launch lead: the standard button, not the 28px view pill */
+.orch-box .pill {
+  height: var(--ctl-h);
+  padding: 0 14px;
+  font-size: var(--fs);
+  border-radius: var(--r);
 }
 
 .orch-input {
@@ -58,35 +65,42 @@
   resize: none;
   padding: 10px;
   font-family: var(--font-ui);
-  font-size: 12px;
+  font-size: var(--fs);
   line-height: 1.5;
   color: var(--text);
   background: var(--bg);
   border: 1px solid var(--border2);
-  border-radius: 8px;
+  border-radius: var(--r);
 }
 .orch-input:focus { outline: none; border-color: var(--accent); }
 
 .orch-rows { display: flex; flex-direction: column; gap: 8px; }
 .orch-row { display: flex; align-items: center; gap: 8px; }
 .orch-label {
-  width: 64px;
+  width: 72px;
   flex: none;
-  font-family: var(--font-mono);
-  font-size: 10px;
-  color: var(--muted);
+  font: 500 var(--fs) var(--font-ui);
+  color: var(--text2);
 }
+/* settings' .opt-ctl select face: no native arrow, the same drawn chevron */
 .orch-row select {
+  appearance: none;
   min-width: 0;
   flex: 1;
-  height: 26px;
-  font-family: var(--font-ui);
-  font-size: 12px;
+  height: var(--ctl-h);
+  padding: 0 32px 0 12px;
+  font: var(--fs) var(--font-ui);
   color: var(--text);
-  background: var(--bg);
+  background-color: var(--bg);
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'><path d='M1 1l4 4 4-4' stroke='%238b959e' stroke-width='1.4' fill='none' stroke-linecap='round'/></svg>");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
   border: 1px solid var(--border2);
-  border-radius: 6px;
+  border-radius: var(--r);
+  cursor: pointer;
+  text-overflow: ellipsis;
 }
+.orch-row select:hover { border-color: var(--border-hover); }
 /* the harness sits beside the model and names a CLI, not a model — it needs
    only its own width */
 .orch-row select + select { flex: none; width: 110px; }
@@ -99,47 +113,51 @@
 }
 .orch-note {
   min-width: 0;
-  font-family: var(--font-mono);
-  font-size: 10px;
-  line-height: 1.4;
-  color: var(--muted);
+  font: 400 var(--fs-sm)/1.4 var(--font-ui);
+  color: var(--text2);
 }
 
 /* the lead pane's own chip: which model its next workers run on. Appended to
-   the header by orchestrator.js, so it is styled here rather than in pane.css */
+   the header by orchestrator.js, so it is styled here rather than in pane-header.css.
+   The header's pill face (pane-flat.css); inline-block on a line box rather
+   than inline-flex, so a long model name still ends in an ellipsis. */
 .pane-workers {
   flex: none;
+  display: inline-block;
+  box-sizing: border-box;
   max-width: 180px;
+  height: var(--ctl-h-xs);
+  line-height: var(--ctl-h-xs);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  padding: 2px 7px;
-  font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.04em;
-  color: var(--muted);
-  background: transparent;
-  border: 1px solid var(--border3);
-  border-radius: 5px;
+  padding: 0 10px;
+  font-family: var(--font-ui);
+  font-size: calc(var(--fs-sm) * var(--pane-chrome-text, 1));
+  font-weight: 500;
+  color: var(--text2);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  border: none;
+  border-radius: var(--r-pill);
   cursor: pointer;
 }
-.pane-workers:hover { color: var(--text); border-color: var(--accent); }
+.pane-workers:hover { color: var(--text); background: color-mix(in srgb, var(--text) 11%, transparent); }
 
 /* the crew switcher: this lead and its workers share one grid slot, and this
    picks which of them the slot shows. Appended to the header of whichever one
    is showing, so it is styled here beside the chip it sits next to. */
 .pane-crew {
   flex: none;
-  max-width: 140px;
-  padding: 2px 6px;
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
+  max-width: 160px;
+  height: var(--ctl-h-xs);
+  padding: 0 6px;
+  font-family: var(--font-ui);
+  font-size: var(--fs);
+  font-weight: 500;
   color: var(--text);
   background: transparent;
   border: 1px solid var(--border3);
-  border-radius: 5px;
+  border-radius: var(--r);
   cursor: pointer;
 }
 .pane-crew:hover { border-color: var(--accent); }

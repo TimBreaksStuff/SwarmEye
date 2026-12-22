@@ -2,11 +2,11 @@
  *
  * The base URL crosses this boundary (Options shows it back); the key does
  * not — `local:status` reports whether one is saved, never its value. Every
- * id is charset-checked in main/local.js because it lands in a single-quoted
+ * id is charset-checked in main/upstreams/local.js because it lands in a single-quoted
  * tmux command. */
 
 const { ipcMain } = require('electron');
-const local = require('../local');
+const local = require('../upstreams/local');
 
 module.exports = function register(deps) {
   ipcMain.handle('local:status', () => local.status());

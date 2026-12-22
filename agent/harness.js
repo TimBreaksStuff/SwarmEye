@@ -5,7 +5,7 @@
  *
  *   - the arguments every wrapper takes (`--model`, `--yolo`, `--resume`,
  *     optionally `--system`; claude's `--settings` swallowed)
- *   - the two artifacts main/hooks.js watches — the hook-state file and the
+ *   - the two artifacts main/hooks/ watches — the hook-state file and the
  *     Claude-format transcript — and the `.session` file a restart resumes by
  *   - a PATH that reaches the CLI's own install folder
  *   - the run: spawn with the pane's tty, hunt for the session file, and on
@@ -36,7 +36,7 @@ module.exports = function harness(name, { system = false } = {}) {
     // the CLI's own session id, recorded next to the transcript of the pane
     // being restarted — only that CLI can reopen it
     else if (argv[i] === '--resume') args.resume = argv[++i] || '';
-    // claude's --settings, which hooks.js appends to a launch it does not know
+    // claude's --settings, which hooks/ appends to a launch it does not know
     // is foreign: swallow the flag *and its value* rather than passing junk on
     else if (argv[i] === '--settings') i++;
     else passthrough.push(argv[i]);
@@ -51,7 +51,7 @@ module.exports = function harness(name, { system = false } = {}) {
     ? path.join(stateDir, '..', name + '-transcripts', ownerId + '.jsonl')
     : '';
   // the CLI names its own session and only it can resume by that id. Parked
-  // next to the transcript for main/providers.foreignResumeId to read at the
+  // next to the transcript for main/upstreams/launchkit.foreignResumeId to read at the
   // next relaunch.
   const sidPath = transcriptPath ? transcriptPath + '.session' : '';
   const cwd = process.cwd();
@@ -81,7 +81,7 @@ module.exports = function harness(name, { system = false } = {}) {
     try { fs.appendFileSync(transcriptPath, JSON.stringify(entry) + '\n'); } catch { /* panels only */ }
   }
 
-  /* What you asked. Nothing in the pipeline reads user turns — hooks.js only
+  /* What you asked. Nothing in the pipeline reads user turns — hooks/ only
    * ever counts assistant ones — but a transcript of answers alone would read
    * as half a conversation. */
   function appendUserTurn(text) {
@@ -89,7 +89,7 @@ module.exports = function harness(name, { system = false } = {}) {
     appendLine({ type: 'user', timestamp: new Date().toISOString(), cwd, message: { role: 'user', content: text } });
   }
 
-  /* One Claude-format assistant line — exactly the fields hooks.js reads on
+  /* One Claude-format assistant line — exactly the fields hooks/ reads on
    * Stop. `content` is the message's content array; `usage` its usage object,
    * SwarmEye's own swarmeye_* keys included. */
   function appendAssistant({ id, model, content, usage }) {

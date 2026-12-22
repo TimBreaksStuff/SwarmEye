@@ -10,7 +10,7 @@
  * Measured over CDP on 2026-08-30, this is what is actually left asking for
  * one: with the default chrome, nothing at all (chrome-clean.css and the flat
  * pane rules took the app's glass out when the chrome went flat), and under
- * "Native Apple style", the five popovers below plus the top bar's tint. The
+ * "Native Apple style", the four popovers below. The
  * blanket rule is therefore mostly insurance — a blur added to any feature's
  * own stylesheet later is covered without this file having to hear about it.
  *
@@ -28,11 +28,6 @@
 /* The surfaces that were counting on the blur — and on the window material —
  * to be readable. Without it they are thin washes over whatever is behind
  * them, which under Native Apple style is the desktop. */
-:root[data-reduce-transparency="on"][data-native="on"] #kbd-pop,
-:root[data-reduce-transparency="on"][data-native="on"] #kbd-shortcuts-pop,
-:root[data-reduce-transparency="on"][data-native="on"] #notif-panel,
-:root[data-reduce-transparency="on"][data-native="on"] #board-category-pop,
-:root[data-reduce-transparency="on"][data-native="on"] #rail-menu,
-:root[data-reduce-transparency="on"][data-native="on"] #topbar {
+:root[data-reduce-transparency="on"][data-native="on"] #rail-menu {
   background: var(--surface);
 }

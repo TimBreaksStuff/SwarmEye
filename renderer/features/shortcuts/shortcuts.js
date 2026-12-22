@@ -19,12 +19,11 @@
 import { IS_MAC, modHeld } from '../../lib/keys.js';
 import { toast } from '../../lib/toast.js';
 import { Pane } from '../pane/index.js';
-import { Board } from '../board/board.js';
+import { escapables } from '../../lib/escape.js';
+import { focusSearch } from '../search/search.js';
 
 /* Everything a key press can reach. app.js hands it over because app.js is
- * where the state and the agent lifecycle live; the escapable list is passed
- * in rather than built here because most of its entries are other areas'
- * elements and their own close functions. */
+ * where the state and the agent lifecycle live. */
 let ctx = null;
 
 export function init(next) {
@@ -61,14 +60,13 @@ function cycleAgent(dir) {
  * MOD+.                focus the agent that has been blocked longest, then
  *                      the next one down on the press after that
  * MOD+X                close focused agent (again within 5s: confirm kill)
- * MOD+T                task board, new-task form (dashboard)
- * MOD+R                dictate — mic in the focused pane, or the task-board
- *                      form's mic if the board is open
+ * MOD+R                dictate — mic in the focused pane
+ * MOD+K                search agents and workspaces (the sidebar field)
  * MOD+Shift+1..9,0     focus visible pane N (again: toggle maximize)
  * MOD+Shift+M          maximize/restore focused pane
  * MOD+Shift+F          search in focused pane
  * MOD+Shift+G          search across all agents
- * MOD+Shift+B          task board
+ * MOD+Shift+A          all agents — every workspace in one grid
  *
  * Terminals get the pure predicate (via attachCustomKeyEventHandler) so
  * xterm ignores these keys; execution happens exactly once, in the
@@ -84,12 +82,12 @@ export function isShortcut(e) {
   if (e.code === 'KeyN' && !e.shiftKey) return true;
   if (e.code === 'KeyM' && !e.shiftKey) return true;
   if (e.code === 'KeyX' && !e.shiftKey) return true;
-  if (e.code === 'KeyT' && !e.shiftKey) return true;
   if (e.code === 'KeyR' && !e.shiftKey) return true;
+  if (e.code === 'KeyK' && !e.shiftKey) return true;
   if (e.code === 'Period' && !e.shiftKey) return true;
   if (!e.shiftKey) return false;
-  return e.code === 'KeyM' || e.code === 'KeyF' || e.code === 'KeyG' || e.code === 'KeyB'
-    || e.code === 'KeyS' || e.code === 'KeyE' || /^Digit\d$/.test(e.code);
+  return e.code === 'KeyM' || e.code === 'KeyF' || e.code === 'KeyG'
+    || e.code === 'KeyA' || e.code === 'KeyS' || e.code === 'KeyE' || /^Digit\d$/.test(e.code);
 }
 
 /* MOD+. — the attention queue. Running many agents *is* answering whoever is
@@ -98,7 +96,7 @@ export function isShortcut(e) {
  * the queue, since the queue is re-derived on every press (a pane that started
  * waiting, or stopped, simply changes where the next press lands). */
 async function focusLongestWaiting() {
-  const waiting = [...state.panes.values()]
+  const waiting = [...ctx.state.panes.values()]
     .filter((p) => !p.exited && p.awaitingPrompt && p.waitingSince > 0)
     .sort((a, b) => a.waitingSince - b.waitingSince);
   if (!waiting.length) { toast('nobody is waiting'); return; }
@@ -106,10 +104,9 @@ async function focusLongestWaiting() {
   // oldest; the oldest itself lands on the next one down
   const at = waiting.indexOf(focusedPane());
   const pane = waiting[(at + 1) % waiting.length];
-  ctx.toggleBoard(false);
-  if (pane.session.workspaceId !== ctx.state.selectedWorkspaceId) {
-    await ctx.selectWorkspace(pane.session.workspaceId);
-  }
+  ctx.showGrid();
+  // not on screen: another workspace's — the overview has every one on screen
+  if (!pane.el.isConnected) await ctx.selectWorkspace(pane.session.workspaceId);
   pane.focus();
 }
 
@@ -132,15 +129,11 @@ function handleShortcut(e) {
   if (e.code === 'KeyN' && !e.shiftKey) { ctx.newAgentShortcut(); return true; }
   if (e.code === 'KeyM' && !e.shiftKey) { ctx.cloneActiveAgent(); return true; }
   if (e.code === 'KeyX' && !e.shiftKey) { if (focused) focused.requestClose(); return true; }
-  if (e.code === 'KeyT' && !e.shiftKey) { ctx.toggleBoard(true); return true; }
-  if (e.code === 'KeyR' && !e.shiftKey) {
-    if (!ctx.boardEl.hidden && Board.isFormOpen()) Board.toggleDictation();
-    else if (focused) focused.toggleDictation();
-    return true;
-  }
+  if (e.code === 'KeyR' && !e.shiftKey) { if (focused) focused.toggleDictation(); return true; }
+  if (e.code === 'KeyK' && !e.shiftKey) { focusSearch(); return true; }
   if (e.code === 'KeyM' && focused) { ctx.grid.toggleMax(focused); return true; }
   if (e.code === 'KeyF' && focused) { focused.toggleSearch(); return true; }
-  if (e.code === 'KeyB') { ctx.toggleBoard(ctx.boardEl.hidden); return true; }
+  if (e.code === 'KeyA') { ctx.toggleOverview(); return true; }
 
   const m = /^Digit(\d)$/.exec(e.code);
   if (m) {
@@ -155,12 +148,11 @@ function handleShortcut(e) {
   return false;
 }
 
-/* Escape closes the innermost thing that is open. app.js builds the list —
- * most entries are another area's element and that area's own close function,
- * and app.js is the file that already imports every one of them. */
+/* Escape closes the innermost thing that is open: each area registers its own
+ * surface with lib/escape.js, highest rank first, first open one wins. */
 function onKeyDown(e) {
   if (e.key === 'Escape') {
-    for (const [el, close] of ctx.escapable) {
+    for (const { el, close } of escapables()) {
       if (!el().hidden) { close(); return; }
     }
   }

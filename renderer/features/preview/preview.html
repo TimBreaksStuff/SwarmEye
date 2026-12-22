@@ -1,19 +1,26 @@
-<!-- renderer/features/preview/preview.html — the dev-server dock. -->
+<!-- renderer/features/preview/preview.html — the dev-server dock, its header
+     shaped like the Files and Notifications docks. -->
 
 <template data-mount="preview">
-<aside id="preview" hidden>
+<aside id="preview" aria-label="Preview" hidden>
   <div id="preview-resizer" data-tip="Drag to resize the preview"></div>
   <div id="preview-body">
     <div id="preview-bar">
-      <button id="preview-back" data-tip="Back">‹</button>
-      <button id="preview-fwd" data-tip="Forward">›</button>
-      <button id="preview-reload" data-tip="Reload">⟳</button>
+      <div id="preview-head">
+        <h2 id="preview-heading">Preview</h2>
+        <div id="preview-sub">Local dev server</div>
+      </div>
+      <button id="preview-back" data-tip="Back" aria-label="Back"></button>
+      <button id="preview-fwd" data-tip="Forward" aria-label="Forward"></button>
+      <button id="preview-reload" data-tip="Reload" aria-label="Reload"></button>
+      <button id="preview-external" data-tip="Open in your usual browser" aria-label="Open in your usual browser"></button>
+      <button id="preview-close" data-tip="Close the preview" aria-label="Close the preview"></button>
+    </div>
+    <div id="preview-nav">
+      <input id="preview-url" spellcheck="false" placeholder="localhost:3000" aria-label="Address" />
       <label id="preview-auto-wrap" data-tip="Reload the page when an agent in this workspace finishes its turn">
-        <input type="checkbox" id="preview-auto" /><span>auto</span>
+        <input type="checkbox" id="preview-auto" /><span>Auto</span>
       </label>
-      <input id="preview-url" spellcheck="false" placeholder="localhost:3000" />
-      <button id="preview-external" data-tip="Open in your usual browser">↗</button>
-      <button id="preview-close" data-tip="Close the preview">✕</button>
     </div>
     <!-- its own session partition: main filters main-frame requests there
          down to localhost without touching the rest of the app -->

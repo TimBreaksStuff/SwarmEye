@@ -1,0 +1,357 @@
+/* ---- rail, part 6 of 7: the flat left bar — its top row, the Workspaces
+ * head, and the usage card (Anthropic, OpenRouter, Grok) pinned to its foot.
+ * Still the chrome-clean tail. Consecutive with iconrail.css before it and
+ * leftbar-rows-flat.css after it. ---- */
+
+/* ============================ LEFT BAR ============================ */
+
+#leftbar.expanded #leftbar-surface,
+#leftbar.hover-expanded #leftbar-surface {
+  width: 288px;
+  gap: 0;
+  padding: 18px 14px 14px;
+  overflow: hidden;                       /* the workspace list scrolls, not the rail */
+  background: var(--sidebar);
+}
+
+/* only the pinned-open rail is flat: a hover preview floats over the grid
+ * without reflowing it, so it keeps the popover shadow app.css gives it */
+#leftbar.expanded #leftbar-surface {
+  box-shadow: none;
+  border-color: var(--border);
+}
+
+/* --- top row: search + New agent --- */
+#leftbar-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+#leftbar.expanded #leftbar-head,
+#leftbar.hover-expanded #leftbar-head { margin-bottom: 14px; }
+/* the 57px rail has no room for the field: it keeps the button alone */
+#leftbar:not(.expanded):not(.hover-expanded) #search-box { display: none; }
+
+#add-agent {
+  width: 40px;
+  height: var(--ctl-h-lg);
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--border2);
+  border-radius: var(--r);
+  background: var(--card);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  cursor: pointer;
+  transition: background .12s;
+}
+#add-agent > svg { width: 18px; height: 18px; display: block; }
+#add-agent:hover:not(:disabled) { background: var(--hover); }
+#add-agent:disabled { opacity: 0.35; cursor: not-allowed; }
+#add-agent:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* --- the Workspaces head: a divider, the label, and + Add workspace --- */
+#leftbar.expanded .ws-head,
+#leftbar.hover-expanded .ws-head {
+  flex: none;
+  margin: 13px 0 10px;
+  padding: 16px 0 0 10px;
+  border-top: 1px solid var(--border);
+}
+
+#add-workspace {
+  width: var(--ctl-h-xs);
+  height: var(--ctl-h-xs);
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+#add-workspace > svg { width: 16px; height: 16px; display: block; }
+#add-workspace:hover { background: var(--hover); color: var(--text); }
+#add-workspace:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* the list takes what the top row and the usage card leave, and scrolls */
+#leftbar.expanded #workspaces,
+#leftbar.hover-expanded #workspaces {
+  flex: 0 1 auto;
+  min-height: 44px;
+  padding: 0;
+  gap: 2px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;                  /* #leftbar-surface's `none` inherits */
+  scrollbar-color: var(--border3) transparent;
+}
+
+/* --- usage: two labelled bars at the top --- */
+/* the collapsed rail wants the tracks as its own flex children (two 6px
+ * columns), so the row wrapper disappears there and its head with it */
+.u-row { display: contents; }
+
+.u-head { display: none; }
+
+/* the 57px rail has no room for a section label: its head is the + alone */
+.ws-head { display: flex; align-items: center; justify-content: center; }
+#leftbar:not(.expanded):not(.hover-expanded) .ws-head > span { display: none; }
+
+/* --- the usage card, pinned to the foot --- */
+#usage-card {
+  margin-top: auto;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+#leftbar.expanded #usage-card,
+#leftbar.hover-expanded #usage-card {
+  align-items: stretch;
+  gap: 12px;
+  margin-top: auto;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--card);
+}
+/* every provider switched off in Options: no empty card */
+#usage-card:not(:has(> .u-title:not([hidden]))) { display: none; }
+
+#leftbar.expanded #usage,
+#leftbar.hover-expanded #usage {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  /* the rail's flex-end would collapse the bars */
+  gap: 12px;
+  width: auto;
+  height: auto;
+  padding: 0;
+  cursor: pointer;
+}
+
+#leftbar.expanded .u-row,
+#leftbar.hover-expanded .u-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+#leftbar.expanded .u-head,
+#leftbar.hover-expanded .u-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+#leftbar.expanded .u-label,
+#leftbar.hover-expanded .u-label {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-ui);
+  font-size: calc(var(--fs) * var(--leftbar-text, 1));
+  font-weight: 500;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* "50% · 0m": one muted figure, the dot only when both halves are there */
+#leftbar.expanded .u-pct,
+#leftbar.hover-expanded .u-pct,
+#leftbar.expanded .u-in,
+#leftbar.hover-expanded .u-in {
+  font-family: var(--font-ui);
+  font-size: calc(var(--fs) * var(--leftbar-text, 1));
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  white-space: nowrap;
+}
+#leftbar.expanded .u-pct:not(:empty) + .u-in:not(:empty)::before,
+#leftbar.hover-expanded .u-pct:not(:empty) + .u-in:not(:empty)::before { content: "· "; }
+
+#leftbar.expanded #usage .u-track,
+#leftbar.hover-expanded #usage .u-track {
+  width: auto;
+  height: 6px;
+  border-radius: var(--r-pill);
+  background: var(--border);
+  overflow: hidden;
+}
+
+/* the rail's bars run bottom-up on a 6px column; here they run left-to-right,
+ * so the level (--u, set by renderRow) drives the width instead */
+#leftbar.expanded #usage .u-fill,
+#leftbar.hover-expanded #usage .u-fill {
+  top: 0;
+  right: auto;
+  width: var(--u, 0%);
+  height: 100%;
+  box-shadow: none;
+  transition: width .4s ease;
+}
+
+/* the radial gauges are replaced by the bars above */
+#leftbar.expanded #usage-gauges,
+#leftbar.hover-expanded #usage-gauges { display: none; }
+
+/* --- the two provider sections: "Anthropic Usage" / "OpenRouter Usage" ---
+ * the heads exist only in the expanded rail — the 57px rail has no room for a
+ * label. The bars themselves ride in both: the collapsed rail stacks the
+ * OpenRouter pair under the Anthropic pair, in the same mini-bar shape (each
+ * block keeps its own tooltip, which is what names them there) */
+.u-title { display: none; }
+
+#leftbar:not(.expanded):not(.hover-expanded) #usage-or {
+  display: flex;
+  gap: 6px;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 8px 0;
+  flex: none;
+  cursor: pointer;
+  user-select: none;
+}
+
+/* a provider block's head: the card's title for the first, a divided
+ * subhead for the ones under it */
+#leftbar.expanded .u-title,
+#leftbar.hover-expanded .u-title {
+  display: flex;
+  align-items: center;
+  font-family: var(--font-ui);
+  font-size: calc(var(--fs-md) * var(--leftbar-text, 1));
+  font-weight: 600;
+  color: var(--text);
+}
+#leftbar.expanded .u-title ~ .u-title,
+#leftbar.hover-expanded .u-title ~ .u-title {
+  margin-top: 2px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+/* the section label: small caps over the workspace list */
+#leftbar.expanded .ws-head,
+#leftbar.hover-expanded .ws-head {
+  display: flex;
+  align-items: center;
+  font-family: var(--font-ui);
+  font-size: calc(var(--fs-xs) * var(--leftbar-text, 1));
+  font-weight: 600;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+#leftbar.expanded #usage-or,
+#leftbar.hover-expanded #usage-or {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  padding: 0;
+  cursor: pointer;
+}
+
+/* today has no bar, so its dollar figure is the row's value, not an aside */
+#leftbar.expanded #u-or-today .u-in,
+#leftbar.hover-expanded #u-or-today .u-in {
+  font-weight: 600;
+  color: var(--text);
+}
+
+/* same horizontal track/fill as the Anthropic bars above */
+#leftbar.expanded #usage-or .u-track,
+#leftbar.hover-expanded #usage-or .u-track {
+  width: auto;
+  height: 6px;
+  border-radius: var(--r-pill);
+  background: var(--border);
+  overflow: hidden;
+}
+
+#leftbar.expanded #usage-or .u-fill,
+#leftbar.hover-expanded #usage-or .u-fill {
+  top: 0;
+  right: auto;
+  width: var(--u, 0%);
+  height: 100%;
+  box-shadow: none;
+  transition: width .4s ease;
+}
+
+/* --- the Grok section: rows, no bars ---
+ * Same block shape as the OpenRouter one, and the same horizontal track for
+ * the single row that can have one. It exists in the expanded rail only: the
+ * 57px rail is a column of mini bars, and a section whose figures are dollars
+ * and a countdown has none to put there. */
+#leftbar:not(.expanded):not(.hover-expanded) #grok-usage-title,
+#leftbar:not(.expanded):not(.hover-expanded) #usage-grok { display: none; }
+
+#leftbar.expanded #usage-grok,
+#leftbar.hover-expanded #usage-grok {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  padding: 0;
+  cursor: pointer;
+}
+
+/* the period's spend is the row's value, so it reads as the figure it is —
+ * the countdown beside it stays the aside */
+#leftbar.expanded #u-grok-today .u-in,
+#leftbar.hover-expanded #u-grok-today .u-in {
+  font-weight: 600;
+  color: var(--text);
+}
+
+#leftbar.expanded #usage-grok .u-track,
+#leftbar.hover-expanded #usage-grok .u-track {
+  width: auto;
+  height: 6px;
+  border-radius: var(--r-pill);
+  background: var(--border);
+  overflow: hidden;
+}
+
+#leftbar.expanded #usage-grok .u-fill,
+#leftbar.hover-expanded #usage-grok .u-fill {
+  top: 0;
+  right: auto;
+  width: var(--u, 0%);
+  height: 100%;
+  box-shadow: none;
+  transition: width .4s ease;
+}
+
+/* no key saved, or the section switched off in Options: the display rules
+ * above — and app.css's, for the collapsed rail — would otherwise out-rank
+ * the hidden attribute */
+#usage[hidden],
+#usage-gauges[hidden],
+#leftbar:not(.expanded):not(.hover-expanded) #usage-or[hidden],
+#leftbar.expanded .u-title[hidden],
+#leftbar.hover-expanded .u-title[hidden],
+#leftbar.expanded #usage[hidden],
+#leftbar.hover-expanded #usage[hidden],
+#leftbar.expanded #usage-or[hidden],
+#leftbar.hover-expanded #usage-or[hidden],
+#leftbar.expanded #usage-grok[hidden],
+#leftbar.hover-expanded #usage-grok[hidden],
+#leftbar.expanded #u-grok-ondemand[hidden],
+#leftbar.hover-expanded #u-grok-ondemand[hidden] { display: none; }
+

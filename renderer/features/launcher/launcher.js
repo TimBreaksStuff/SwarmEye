@@ -5,20 +5,21 @@
  * The fields open on the ⚙ Options defaults and a change is a one-off for
  * that launch: Options stays the one place a default is set, so the fields go
  * back to it the next time the card appears. They are keyed by the Options
- * storage names, so app.js mirrors them in exactly as it feeds Board — except
+ * storage names, so Options mirrors them in as it applies each one — except
  * Provider, which is derived from the model value rather than stored. */
 
-/* The mode/model/effort tables come from pane-const.js, not from Pane's
- * statics. Same arrays either way — Pane.MODELS *is* this one, which is why an
- * OpenRouter catalog pushed into it shows up in every picker — but reading
- * them here off the class meant importing the class, and the class imports
- * openrouter.js, which imports this file. That cycle is what left `Pane` in
+/* The mode/model/effort tables come from pane-const.js, not from the Pane
+ * class. One array for every picker, which is why an OpenRouter catalog
+ * pushed into it shows up in all of them — and reading it off the class meant
+ * importing the class, which imports openrouter.js, which imports this file. That cycle is what left `Pane` in
  * the temporal dead zone while this module built its selects. */
 import { EFFORTS, MODELS, MODES } from '../pane/pane-const.js';
 
 import { elt } from '../../lib/dom.js';
 import { modHeld } from '../../lib/keys.js';
-import { OpenRouterUI } from '../openrouter/openrouter.js';
+import * as Catalog from '../models/catalog.js';
+import { isBare, slotOf, slugOf, spelling, upstreamOf, withHarness } from '../models/grammar.js';
+import { HARNESSES, harnessPrefix, subHarnesses } from '../models/model-menu.js';
 import { Scope } from '../scope/scope.js';
 
 const LAUNCH_COUNTS = [1, 2, 4, 6, 8, 10, 12];
@@ -32,57 +33,51 @@ const LAUNCH_DEFAULT_COUNT = 4;
 const LAUNCH_PROVIDERS = [['claude', 'Anthropic Subscription'], ['openrouter', 'OpenRouter'],
   ['openai', 'OpenAI'], ['codex', 'ChatGPT Subscription'], ['grok', 'SuperGrok / X Premium'],
   ['kiro', 'Kiro (AWS)'], ['cursor', 'Cursor'], ['local', 'Local endpoint']];
-const launchClaudeModels = () => MODELS.filter(([v]) => !OpenRouterUI.isOpenRouter(v));
+const launchClaudeModels = () => MODELS.filter(([v]) => !isBare(v));
 /* the catalog rows carry the bare slug, not a finished model value: which
  * harness it becomes is read from the Harness field at launch time, so
  * switching harness never has to refill this list (openModelMenu does the
  * same) */
 const launchOrModels = () =>
-  OpenRouterUI.models.map((m) => [m.id, m.id]);
-/* the user's own endpoint (main/local.js). Its rows carry bare ids too — the
+  Catalog.models('openrouter').map((m) => [m.id, m.id]);
+/* the user's own endpoint (main/upstreams/local.js). Its rows carry bare ids too — the
  * prefix is glued on at launch, exactly as the harness prefix is for an
  * OpenRouter row, and it names a harness the same way: all three CLIs can be
- * pointed at that endpoint (OpenRouterUI.withHarness). */
+ * pointed at that endpoint (withHarness). */
 const launchLocalModels = () =>
-  OpenRouterUI.localModels.map((m) => [m.id, m.id]);
-/* OpenAI's own API (main/openai.js). Bare ids again, but unlike the two above
+  Catalog.models('local').map((m) => [m.id, m.id]);
+/* OpenAI's own API (main/upstreams/openai.js). Bare ids again, but unlike the two above
  * this provider names no harness: only the clean agent talks to
  * api.openai.com, so the Harness field is hidden for it. */
 const launchOpenaiModels = () =>
-  OpenRouterUI.openaiModels.map((m) => [m.id, m.id]);
-/* the Codex CLI on the ChatGPT subscription (main/codex.js). Bare ids again,
+  Catalog.models('openai').map((m) => [m.id, m.id]);
+/* the Codex CLI on the ChatGPT subscription (main/upstreams/codex.js). Bare ids again,
  * and no harness either — Codex *is* the harness. */
 const launchCodexModels = () =>
-  OpenRouterUI.codexModels.map((m) => [m.id, m.id]);
-/* the Grok CLI on the X subscription (main/grok.js) — the same again: bare
+  Catalog.models('codex').map((m) => [m.id, m.id]);
+/* the Grok CLI on the X subscription (main/upstreams/grok.js) — the same again: bare
  * ids, and Grok *is* the harness. */
 const launchGrokModels = () =>
-  OpenRouterUI.grokModels.map((m) => [m.id, m.id]);
+  Catalog.models('grok').map((m) => [m.id, m.id]);
 /* the Kiro CLI (main/kiro.js): bare ids, Kiro is the only harness */
 const launchKiroModels = () =>
-  OpenRouterUI.kiroModels.map((m) => [m.id, m.id]);
+  Catalog.models('kiro').map((m) => [m.id, m.id]);
 /* the Cursor CLI (main/cursor.js): likewise */
 const launchCursorModels = () =>
-  OpenRouterUI.cursorModels.map((m) => [m.id, m.id]);
+  Catalog.models('cursor').map((m) => [m.id, m.id]);
 const launchHarnesses = () =>
-  OpenRouterUI.HARNESSES.map(([prefix, label]) => [prefix, label]);
+  HARNESSES.map(([prefix, label]) => [prefix, label]);
 /* A subscription's three CLIs: its own in the clean agent's slot, then
- * opencode and pi on logins of their own (OpenRouterUI.subHarnesses). */
+ * opencode and pi on logins of their own (subHarnesses). */
 const launchSubHarnesses = (kind) =>
-  OpenRouterUI.subHarnesses(kind).map(([prefix, label]) => [prefix, label]);
+  subHarnesses(kind).map(([prefix, label]) => [prefix, label]);
 
 const HARNESS_TIP = 'Which CLI runs the model: clean is our own minimal agent, opencode and pi are their own TUIs. pi gates nothing by design — it is always auto.';
 const SUB_HARNESS_TIP = (own) => `Which CLI runs the model on this subscription: ${own} is the subscription's own CLI; `
   + 'opencode and pi reach it on logins of their own (`opencode auth login`, /login inside pi). pi is always auto.';
 
-/* `wide` fields take two grid columns: a provider row and a model row both
- * name who is billed ("Anthropic Subscription: Sonnet"), which a 151px column
- * ellipsizes down to "Anthropic Subsc…" — hiding the very thing the field is
- * for. Two columns fit the longest of them with room to spare, and the grid
- * still comes out even: provider+model take four of the six, leaving the row
- * to harness and effort. */
 const LAUNCH_FIELDS = [
-  { key: 'provider', label: 'Provider', wide: true, table: () => LAUNCH_PROVIDERS },
+  { key: 'provider', label: 'Provider', table: () => LAUNCH_PROVIDERS },
   // which CLI a non-Claude model runs in — hidden while Provider is Claude.
   // The tip rides the field, not the options: a native <select>'s rows can't
   // carry tooltip.js's data-tip, and pi's always-auto has to be said somewhere.
@@ -92,7 +87,7 @@ const LAUNCH_FIELDS = [
     tip: HARNESS_TIP,
     table: () => launchHarnesses(),
   },
-  { key: 'defaultModel', label: 'Model', wide: true, table: () => launchClaudeModels() },
+  { key: 'defaultModel', label: 'Model', table: () => launchClaudeModels() },
   { key: 'defaultEffort', label: 'Effort', table: () => EFFORTS },
   // Claude Code's own /focus toggle, a checkbox in Options — a two-value
   // select here so the row reads as four of the same control
@@ -107,6 +102,9 @@ const LAUNCH_FIELDS = [
     tip: 'Confine these agents to one area or folder: they can read the whole workspace but only edit inside it. Areas come from .swarmeye/areas.json in the repo.',
     table: () => [['', 'whole workspace']],
   },
+  // where the agents start — only in the "All agents" overview, which has no
+  // selected workspace to put them in (features/overview/); hidden otherwise
+  { key: 'workspace', label: 'Workspace', table: () => [] },
 ];
 
 export const Launcher = {
@@ -133,7 +131,7 @@ export const Launcher = {
   /* host is #empty-state; headline and hint are the two lines the card
    * replaces while a workspace is selected. onLaunch(n, settings) spawns the
    * agents and resolves when the run is over. */
-  init(host, headline, hint, onLaunch) {
+  init(host, headline, hint, onLaunch, openOptions) {
     this.headlineEl = headline;
     this.hintEl = hint;
 
@@ -168,11 +166,21 @@ export const Launcher = {
       tiles.appendChild(btn);
     }
     card.appendChild(tiles);
+    // under the tiles while any of them is over the agent cap: why, and where
+    // the cap lives — a struck-through tile alone left both unsaid
+    this.capEl = elt('div', 'launcher-card__cap');
+    this.capEl.hidden = true;
+    this.capTextEl = elt('span');
+    const capLink = elt('button', 'launcher-card__cap-link', 'Change the limit in Options');
+    capLink.type = 'button';
+    capLink.addEventListener('click', () => openOptions());
+    this.capEl.append(this.capTextEl, capLink);
+    card.appendChild(this.capEl);
     card.appendChild(elt('div', 'launcher-card__rule'));
 
     const options = elt('div', 'launch-options');
     for (const f of LAUNCH_FIELDS) {
-      const field = elt('div', 'launch-field' + (f.wide ? ' launch-field--wide' : ''));
+      const field = elt('div', 'launch-field');
       if (f.tip) field.dataset.tip = f.tip;
       field.appendChild(elt('span', 'launch-field__label', f.label));
       const sel = document.createElement('select');
@@ -184,6 +192,8 @@ export const Launcher = {
       options.appendChild(field);
     }
     this.selects.provider.addEventListener('change', () => this.fillModels());
+    this.selects.workspace.parentElement.hidden = true;
+    this.selects.workspace.addEventListener('change', () => this.loadScope());
     card.appendChild(options);
 
     const foot = elt('div', 'launcher-card__foot');
@@ -234,7 +244,7 @@ export const Launcher = {
   },
 
   /* the ⚙ Options values the fields open on — mirrored in as each one is
-   * applied, the same way Board.setDefaults is fed. Only the keys handed over
+   * applied. Only the keys handed over
    * are touched, so changing one default can't wipe a pick made in another
    * field. */
   setDefaults(partial) {
@@ -250,7 +260,7 @@ export const Launcher = {
 
   applyDefaults() {
     for (const [key, sel] of Object.entries(this.selects)) {
-      if (key === 'provider' || key === 'harness' || key === 'defaultModel') continue;
+      if (key === 'provider' || key === 'harness' || key === 'defaultModel' || key === 'workspace') continue;
       sel.value = this.defaults[key];
     }
     this.applyModel(this.defaults.defaultModel);
@@ -262,13 +272,13 @@ export const Launcher = {
   applyModel(want) {
     this.syncProviders();
     const v = String(want || '');
-    const lm = OpenRouterUI.isLocal(v) && launchLocalModels().length;
-    const oai = !lm && OpenRouterUI.isOpenAI(v) && launchOpenaiModels().length;
-    const cdx = !lm && !oai && OpenRouterUI.isCodex(v) && launchCodexModels().length;
-    const grk = !lm && !oai && !cdx && OpenRouterUI.isGrok(v) && launchGrokModels().length;
-    const kir = !lm && !oai && !cdx && !grk && OpenRouterUI.isKiro(v) && launchKiroModels().length;
-    const cur = !lm && !oai && !cdx && !grk && !kir && OpenRouterUI.isCursor(v) && launchCursorModels().length;
-    const or = !lm && !oai && !cdx && !grk && !kir && !cur && OpenRouterUI.isOpenRouter(v) && launchOrModels().length;
+    const lm = (upstreamOf(v) === 'local') && launchLocalModels().length;
+    const oai = !lm && (upstreamOf(v) === 'openai') && launchOpenaiModels().length;
+    const cdx = !lm && !oai && (upstreamOf(v) === 'codex') && launchCodexModels().length;
+    const grk = !lm && !oai && !cdx && (upstreamOf(v) === 'grok') && launchGrokModels().length;
+    const kir = !lm && !oai && !cdx && !grk && (upstreamOf(v) === 'kiro') && launchKiroModels().length;
+    const cur = !lm && !oai && !cdx && !grk && !kir && (upstreamOf(v) === 'cursor') && launchCursorModels().length;
+    const or = !lm && !oai && !cdx && !grk && !kir && !cur && isBare(v) && launchOrModels().length;
     this.selects.provider.value = lm ? 'local' : oai ? 'openai' : cdx ? 'codex'
       : grk ? 'grok' : kir ? 'kiro' : cur ? 'cursor' : or ? 'openrouter' : 'claude';
     /* a value with no harness prefix to read opens on the habit the + Agent
@@ -277,9 +287,9 @@ export const Launcher = {
      * change what Ctrl+N launches later. Both upstreams answer in the same
      * three prefixes: harnessPrefixOf maps a local spelling back to the CLI
      * the field offers. */
-    const prefix = OpenRouterUI.harnessPrefixOf(v) || OpenRouterUI.harnessPrefix();
+    const prefix = slotOf(v) || harnessPrefix();
     this.selects.harness.value = prefix;
-    this.fillModels(or || lm || oai || cdx || grk || kir || cur ? OpenRouterUI.slugOf(v) : v);
+    this.fillModels(or || lm || oai || cdx || grk || kir || cur ? slugOf(v) : v);
   },
 
   // the OpenRouter option is only offerable once a catalog exists (key saved)
@@ -300,7 +310,7 @@ export const Launcher = {
   /* the Model list follows the provider: Claude's fixed tiers, or one of the
    * two catalogs (bare slugs — getSettings glues the prefix on). The Harness
    * field means something on both of those, and Effort greys out on both —
-   * main drops the flag for every non-Claude model (claudeBase). */
+   * main drops the flag for every non-Claude model (main/upstreams/harnesses.js launchCommand). */
   fillModels(want) {
     const provider = this.selects.provider.value;
     const or = provider === 'openrouter';
@@ -316,7 +326,13 @@ export const Launcher = {
       : oai ? launchOpenaiModels() : cdx ? launchCodexModels()
         : grk ? launchGrokModels() : kir ? launchKiroModels()
           : cur ? launchCursorModels() : launchClaudeModels();
-    for (const [value, label] of table) sel.add(new Option(label, value));
+    // every model label names who is billed ("Anthropic Subscription: Sonnet")
+    // because the Options pickers mix providers in one list; here the Provider
+    // field beside it already says so, and the repeat crowded the value out
+    const billed = (LAUNCH_PROVIDERS.find(([v]) => v === provider) || [])[1] + ': ';
+    for (const [value, label] of table) {
+      sel.add(new Option(label.startsWith(billed) ? label.slice(billed.length) : label, value));
+    }
     if (want != null) sel.value = want;
     if (sel.selectedIndex < 0) sel.selectedIndex = 0;
     // which CLIs this provider's models can run in: the three OpenRouter ones,
@@ -334,7 +350,6 @@ export const Launcher = {
     // OpenAI launch has none either — the clean agent is the only CLI that
     // reaches api.openai.com
     harnessField.hidden = !(or || lm || cdx || grk);
-    harnessField.parentElement.classList.toggle('has-harness', or || lm || cdx || grk);
     const effortField = this.selects.defaultEffort.parentElement;
     this.selects.defaultEffort.disabled = or || lm || oai || cdx || grk || kir || cur;
     if (or || lm || oai || cdx || grk || kir || cur) effortField.dataset.tip = 'effort is Claude-only — these models ignore it';
@@ -424,14 +439,18 @@ export const Launcher = {
 
   /* workspace: the selected workspace's id — somewhere to put the agents, and
    * whose folders the Scope field offers.
-   * free: slots left under the agent cap, counted across all workspaces. */
-  sync({ workspace, free }) {
+   * free: slots left under the agent cap, counted across all workspaces.
+   * workspaces: the overview's whole list, which shows the Workspace field
+   * with `workspace` as its default pick; null hides it. */
+  sync({ workspace, free, workspaces = null }) {
     if (!this.el) return;
     // runs on every chrome beat with almost always the same inputs — the
     // hidden flips, tile loop and roving selection below are wasted work then
-    if (workspace === this._syncWs && free === this._syncFree) return;
+    const listSig = workspaces ? workspaces.map((w) => w.id + '\n' + w.name).join('\n') : null;
+    if (workspace === this._syncWs && free === this._syncFree && listSig === this._syncList) return;
     this._syncWs = workspace;
     this._syncFree = free;
+    this._syncList = listSig;
     this.el.hidden = !workspace;
     this.headlineEl.hidden = !!workspace;
     this.hintEl.hidden = !!workspace;
@@ -439,10 +458,12 @@ export const Launcher = {
 
     // coming back into view: the last launch's one-off picks are spent, so the
     // fields go back to what Options says
-    if (!this.shown) { this.applyDefaults(); this.shown = true; }
+    const fresh = !this.shown;
+    if (fresh) { this.applyDefaults(); this.shown = true; }
+    this.fillWorkspaces(workspaces, workspace, fresh);
     // the folder list follows the workspace, so it is fetched on the change
     // this method already guards on rather than on every chrome beat
-    Scope.entries(workspace).then((list) => { if (this._syncWs === workspace) this.fillScope(list); });
+    this.loadScope();
 
     this.free = free;
     for (const { n, btn } of this.tiles) {
@@ -452,6 +473,13 @@ export const Launcher = {
       if (over) btn.dataset.tip = `only ${free} agent slot${free === 1 ? '' : 's'} left`;
       else delete btn.dataset.tip;
     }
+    const capped = this.tiles.some(({ btn }) => btn.disabled);
+    this.capEl.hidden = !capped;
+    if (capped) {
+      this.capTextEl.textContent = free
+        ? `Only ${free} agent slot${free === 1 ? '' : 's'} left under your limit. `
+        : 'Every agent slot is in use. ';
+    }
     // the cap may have swallowed whatever was selected — fall back to the
     // largest size that is still reachable
     const open = this.tiles.filter((t) => !t.btn.disabled);
@@ -459,26 +487,45 @@ export const Launcher = {
     this.select(reachable ? this.count : (open.length ? open[open.length - 1].n : LAUNCH_DEFAULT_COUNT));
   },
 
+  /* the overview's Workspace field: every workspace, the pick kept across a
+   * refill unless the card is coming back into view, which starts it on the
+   * default again like every other field */
+  fillWorkspaces(list, preferred, fresh) {
+    const sel = this.selects.workspace;
+    sel.parentElement.hidden = !list;
+    if (!list) return;
+    const keep = fresh ? preferred : sel.value;
+    sel.textContent = '';
+    for (const w of list) sel.add(new Option(w.name, w.id));
+    sel.value = keep;
+    if (sel.selectedIndex < 0) sel.value = preferred;
+    if (sel.selectedIndex < 0) sel.selectedIndex = 0;
+  },
+
+  // where these agents start: the Workspace field while it shows, else the
+  // selected workspace sync() was handed
+  targetWorkspace() {
+    const sel = this.selects.workspace;
+    return sel.parentElement.hidden ? this._syncWs : sel.value;
+  },
+
+  loadScope() {
+    const ws = this.targetWorkspace();
+    Scope.entries(ws).then((list) => { if (this.targetWorkspace() === ws) this.fillScope(list); });
+  },
+
   getSettings() {
     const provider = this.selects.provider.value;
     // the catalog rows are bare slugs — a prefix is what turns one into a
     // launchable value, and it carries both halves of the pick: the harness
     // chosen beside the model, on the server the model came from
-    // (main/providers.js for OpenRouter, main/local.js for the endpoint)
+    // (main/upstreams/openrouter.js for OpenRouter, main/upstreams/local.js for the endpoint)
     const id = this.selects.defaultModel.value;
-    // OpenAI names no harness, so its prefix is the whole value; the other two
-    // hand theirs to withHarness, which keeps each on the server it came from
-    // a subscription's value carries its harness the same way: 'codex:<slug>'
-    // is the Codex CLI itself, 'codex-pi:<slug>' the same subscription in pi
+    // the upstream's own spelling, moved to the harness picked beside it —
+    // withHarness keeps it on its server, and leaves an upstream with one
+    // harness only (OpenAI, Kiro, Cursor) alone
     const model = provider === 'claude' ? id
-      : provider === 'openai' ? 'oai:' + id
-        : provider === 'kiro' ? 'kiro:' + id
-        : provider === 'cursor' ? 'cursor:' + id
-        : OpenRouterUI.withHarness(
-          (provider === 'local' ? 'lm:' : provider === 'codex' ? 'codex:'
-            : provider === 'grok' ? 'grok:' : 'oc:') + id,
-          this.selects.harness.value,
-        );
+      : withHarness(spelling(provider) + id, this.selects.harness.value);
     return {
       model,
       effort: this.selects.defaultEffort.value,
@@ -486,6 +533,7 @@ export const Launcher = {
       startMode: this.selects.defaultStartMode.value,
       // { label, paths } — an area is several paths, a folder is one
       scope: (this.scopes && this.scopes.get(this.selects.scope.value)) || undefined,
+      workspaceId: this.targetWorkspace(),
     };
   },
 };

@@ -6,24 +6,22 @@
 
 const { app, ipcMain } = require('electron');
 const config = require('../config');
+const wscolors = require('../wscolors');
 const template = require('../template');
-const providers = require('../providers');
-const local = require('../local');
-const openai = require('../openai');
-const codex = require('../codex');
-const grok = require('../grok');
-const kiro = require('../kiro');
-const cursor = require('../cursor');
+const openrouter = require('../upstreams/openrouter');
+const local = require('../upstreams/local');
+const openai = require('../upstreams/openai');
+const codex = require('../upstreams/codex');
+const grok = require('../upstreams/grok');
+const { kiro, cursor } = require('../upstreams/cliharness');
 
 module.exports = function register(deps) {
-  const { ptys, projectArchive } = deps;
+  const { ptys } = deps;
 
   /* Only the fields the renderer actually reads. The rest of config.json is
    * main's own bookkeeping — every session's persisted usage totals, the tmux
-   * session metadata, the installed-skills list, the last usage snapshot — and
-   * this file runs well into six figures of bytes once tasks start archiving
-   * their transcripts, so returning it whole was a boot payload nobody
-   * consumed.
+   * session metadata, the installed-skills list, the last usage snapshot — so
+   * returning it whole was a boot payload nobody consumed.
    *
    * The colour palette rides along so the renderer's swatch picker doesn't
    * keep a hand-synced copy of it — main owns the list (it assigns each new
@@ -33,32 +31,23 @@ module.exports = function register(deps) {
     return {
       workspaces: cfg.workspaces,
       selectedWorkspaceId: cfg.selectedWorkspaceId,
+      workspaceColors: wscolors.WORKSPACE_COLORS,
       maxAgents: cfg.maxAgents,
-      // live tasks carry `hasSessionLog`, never the transcript itself — those
-      // live in their own files (main/tasklogs.js) and are read one at a time
-      tasks: cfg.tasks,
-      /* Without its transcript, for the same reason: each archived task can
-       * carry a 300KB sessionLog and the archive holds 200 of them, so shipping
-       * them whole was a ~60MB structured clone on every boot for a popup
-       * almost nobody opens. `hasSessionLog` is enough to draw the button; the
-       * transcript itself comes from task:log when one is actually read. */
-      archivedTasks: projectArchive(config.loadArchive()),
-      autoUsageLimit: cfg.autoUsageLimit,
       skipPermissions: cfg.skipPermissions,
       worktrees: cfg.worktrees,
       claudeTemplate: template.status(),
       // the OpenRouter catalog for the model pickers — the key itself never
-      // crosses IPC (providers.js)
-      openrouterModels: providers.catalog(),
-      openrouterConfigured: providers.hasKey(),
-      // the same for the user's own endpoint (main/local.js) — its URL is
+      // crosses IPC (openrouter.js)
+      openrouterModels: openrouter.catalog(),
+      openrouterConfigured: openrouter.hasKey(),
+      // the same for the user's own endpoint (main/upstreams/local.js) — its URL is
       // shown in Options, its key stays in main
       localModels: local.catalog(),
       localConfigured: local.configured(),
-      // and for OpenAI's own API (main/openai.js) — the key never crosses
+      // and for OpenAI's own API (main/upstreams/openai.js) — the key never crosses
       openaiModels: openai.catalog(),
       openaiConfigured: openai.configured(),
-      // and the Codex CLI's own catalog (main/codex.js) — no credential here
+      // and the Codex CLI's own catalog (main/upstreams/codex.js) — no credential here
       // at all: `codex login` owns the ChatGPT session
       codexModels: codex.catalog(),
       // and the Grok CLI's, the same shape and for the same reason:
@@ -75,17 +64,10 @@ module.exports = function register(deps) {
 
   ipcMain.handle('config:set-max-agents', (e, n) => {
     const raw = Math.round(Number(n));
-    const max = Number.isFinite(raw) ? Math.max(1, raw) : 10;
+    const max = Number.isFinite(raw) ? Math.min(30, Math.max(1, raw)) : 10;
     config.patch({ maxAgents: max });
     ptys.maxSessions = max;
     return { maxAgents: max };
-  });
-
-  ipcMain.handle('config:set-auto-usage-limit', (e, n) => {
-    const raw = Math.round(Number(n));
-    const limit = Number.isFinite(raw) ? Math.min(100, Math.max(1, raw)) : 85;
-    config.patch({ autoUsageLimit: limit });
-    return { autoUsageLimit: limit };
   });
 
   // launches new/restarted agents with --allow-dangerously-skip-permissions so

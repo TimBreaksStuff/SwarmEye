@@ -7,7 +7,7 @@
  * Three things make the app read as a Mac app rather than a themed Electron
  * window: the system font, the system palette (which follows System Settings,
  * so the option pins data-theme to dark or light and nothing else), and the
- * window itself — traffic lights inside the top bar and vibrancy behind the
+ * window itself — traffic lights over the icon rail and vibrancy behind the
  * sidebar, both set up in main/main.js at launch. The CSS half of that last
  * one is here: the surfaces that must let the material through go
  * transparent, and every content surface is painted opaque again.
@@ -58,16 +58,27 @@
   --tag: #9542b8;
   /* the "needs attention" amber, pushed yellow — macOS's own system yellow */
   --amber: #8a6d06;
+  --amber-frame: #f0b400;
   --ok: #1a7f37;
   --err: #d70015;
   --term-bg: #ffffff;
   --pill-hover: rgba(14, 114, 126, 0.10);
   --entry-dot: #0e727e;
+
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04), 0 12px 32px rgba(24, 24, 27, 0.06);
+  --rail-bg: #1d1d1f;
+  --rail-icon: rgba(235, 235, 245, 0.6);
+  --rail-hover: rgba(255, 255, 255, 0.08);
+  /* the bright teal on both sides: the rail is dark in light mode too */
+  --rail-active: rgba(48, 212, 232, 0.16);
+  --rail-icon-active: #30d4e8;
+  --sidebar: #f6f6f8;
+  --card: #ffffff;
 }
 
 /* macOS dark. The content background is true black rather than macOS's own
  * #1e1e1e: the panes are terminals, and black is the backdrop their output was
- * written for. --surface stays a shade above it so the top bar, the rail and
+ * written for. --surface stays a shade above it so the left menu and
  * the pane headers still separate from the document area. */
 :root[data-native="on"][data-theme="dark"] {
   --bg: #000000;
@@ -98,18 +109,28 @@
   --tag: #bf5af2;
   /* macOS's own system yellow — see the light block */
   --amber: #ffd60a;
+  --amber-frame: #ffd60a;
   --ok: #30d158;
   --err: #ff453a;
   --term-bg: #000000;
   --pill-hover: rgba(48, 212, 232, 0.16);
   --entry-dot: #30d4e8;
+
+  --rail-bg: #0a0a0a;
+  --rail-icon: rgba(235, 235, 245, 0.56);
+  --rail-hover: rgba(255, 255, 255, 0.07);
+  --rail-active: rgba(48, 212, 232, 0.16);
+  --rail-icon-active: #30d4e8;
+  --sidebar: #141414;
+  --card: #1c1c1e;
 }
 
 /* ---------- window material ---------- */
 
 /* The window is built with an alpha background and `vibrancy: 'sidebar'`, so
  * whatever is left unpainted shows the material. Exactly two surfaces are:
- * the top bar (a unified toolbar, the way a Mac app's is) and the rail. */
+ * the breadcrumb row (the toolbar, the way a Mac app's is) and the left menu.
+ * The icon rail stays opaque — it is dark in every theme. */
 :root[data-native="on"] html,
 :root[data-native="on"] body {
   background: transparent;
@@ -121,30 +142,25 @@
 /* every content surface paints itself back in — without this they would all
  * be vibrant, which is not what macOS does with document areas */
 :root[data-native="on"] #grid-wrap,
-:root[data-native="on"] #board,
-:root[data-native="on"] #skills-view {
+:root[data-native="on"] #skills-view,
+:root[data-native="on"] #kbd-pop {
   background: var(--bg);
 }
 :root[data-native="on"] #body-wrap { background: transparent; }
 
-/* Traffic lights sit at x=14 (main/main.js) and run ~56px wide; the padding
- * clears them and the bar itself becomes the drag region. The tint is a
- * fallback as much as a look: if the material is ever unavailable, the bar
- * still reads as a surface rather than as a hole. */
-:root[data-native="on"] #topbar {
-  height: 52px;
-  padding-left: 84px;
-  background: color-mix(in srgb, var(--surface) 55%, transparent);
-  border-bottom: 1px solid var(--border);
-  -webkit-app-region: drag;
-}
-:root[data-native="on"] #topbar > * { -webkit-app-region: no-drag; }
-/* the two flex spacers are the part of the bar there is nothing to click on,
- * which makes them the part worth being able to drag by */
-:root[data-native="on"] #topbar > .spacer { -webkit-app-region: drag; }
+/* Traffic lights sit at x=14, y=15 (main/main.js) and run ~56px wide, so they
+ * straddle the icon rail and the left menu's top. Both start 52px down to
+ * clear them, and that band is the drag region — the rail's and the menu's
+ * empty space, plus the breadcrumb row's, the way a Mac toolbar drags. */
+:root[data-native="on"] #iconrail { padding-top: 52px; -webkit-app-region: drag; }
+:root[data-native="on"] #iconrail button { -webkit-app-region: no-drag; }
+:root[data-native="on"] #leftbar #leftbar-surface { padding-top: 52px; -webkit-app-region: drag; }
+:root[data-native="on"] #leftbar-surface > * { -webkit-app-region: no-drag; }
+:root[data-native="on"] #crumbs { -webkit-app-region: drag; }
+:root[data-native="on"] #crumbs > :not(.spacer) { -webkit-app-region: no-drag; }
 
 :root[data-native="on"] #leftbar-surface {
-  background: color-mix(in srgb, var(--surface) 62%, transparent);
+  background: color-mix(in srgb, var(--sidebar) 62%, transparent);
   border-right: 1px solid var(--border);
 }
 /* the hover preview floats over the grid, so it cannot be translucent — there
@@ -162,7 +178,7 @@
 :root[data-native="on"] .rail-tile,
 :root[data-native="on"] #leftbar.expanded .rail-tile,
 :root[data-native="on"] #leftbar.hover-expanded .rail-tile {
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: transparent;
   border-color: transparent;
 }
@@ -178,14 +194,10 @@
 }
 
 :root[data-native="on"] .pane {
-  border-radius: 10px;
+  border-radius: var(--r);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
 }
 
-:root[data-native="on"] #kbd-pop,
-:root[data-native="on"] #kbd-shortcuts-pop,
-:root[data-native="on"] #notif-panel,
-:root[data-native="on"] #board-category-pop,
 :root[data-native="on"] #rail-menu {
   border-radius: 12px;
   border: 1px solid var(--border);
@@ -204,8 +216,8 @@
   color: var(--muted);
   font-weight: 400;
 }
-:root[data-native="on"] .rail-menu-chip { border-radius: 6px; }
-:root[data-native="on"] .rail-menu-item { border-radius: 6px; }
+:root[data-native="on"] .rail-menu-chip { border-radius: var(--r-sm); }
+:root[data-native="on"] .rail-menu-item { border-radius: var(--r-sm); }
 :root[data-native="on"] .rail-menu-danger:hover {
   background: var(--err);
   color: #fff;
@@ -215,18 +227,14 @@
  * not a Mac one */
 :root[data-native="on"] #update-pill,
 :root[data-native="on"] #reattach-all,
-:root[data-native="on"] #health-banner,
-:root[data-native="on"] #add-agent {
+:root[data-native="on"] #health-banner {
   font-family: var(--font-ui);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   font-weight: 500;
   letter-spacing: 0;
   text-transform: none;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
 }
-/* …except + Agent: it belongs to the top bar's round tray, and a 6px corner
- * beside its circles reads as a stray control */
-:root[data-native="on"] #add-agent { border-radius: 999px; }
 
 /* ---------- controls ---------- */
 
@@ -247,12 +255,13 @@
 
 /* pop-up buttons and chips */
 :root[data-native="on"] .opt-ctl select,
-:root[data-native="on"] .opt-ctl button,
-:root[data-native="on"] #kbd-pop .opt-ctl:has(> button + span + button) {
+:root[data-native="on"] #kbd-pop .set-btn,
+:root[data-native="on"] #kbd-pop .set-icon,
+:root[data-native="on"] #kbd-pop .set-step {
   font-family: var(--font-ui);
-  border-radius: 6px;
+  border-radius: var(--r-sm);
 }
-:root[data-native="on"] .opt-ctl > span { font-family: var(--font-ui); }
+:root[data-native="on"] .set-step > span { font-family: var(--font-ui); }
 
 /* the system focus ring, in place of the app's hard accent outline */
 :root[data-native="on"] *:focus-visible {
@@ -260,12 +269,11 @@
   outline-offset: 1px;
 }
 
-/* Both theme rows are inert while this is on: the light/dark choice comes from
- * System Settings, and the overlay's dark-chassis pinning is what this sheet's
- * palette replaces. Dimmed rather than hidden, so the rows still explain
- * themselves once the option goes back off. */
-:root[data-native="on"] #kbd-pop .kbd-opt-theme,
-:root[data-native="on"] #kbd-pop .kbd-opt:has(#theme-overlay-toggle) {
+/* The swatch row is inert while this is on: the light/dark choice comes from
+ * System Settings. Dimmed rather than hidden, so the row still explains itself
+ * once the option goes back off. (The overlay row, which this sheet's palette
+ * replaces outright, is hidden by settings.js.) */
+:root[data-native="on"] #kbd-pop .set-row-theme {
   opacity: 0.4;
   pointer-events: none;
 }

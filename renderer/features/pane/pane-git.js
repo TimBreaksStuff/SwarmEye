@@ -7,7 +7,9 @@
 import { dismissPop, elt, placePop } from '../../lib/dom.js';
 import { Icons } from '../../lib/icons.js';
 import { toast } from '../../lib/toast.js';
-import { OpenRouterUI } from '../openrouter/openrouter.js';
+import * as Catalog from '../models/catalog.js';
+import { harnessKey, isBare } from '../models/grammar.js';
+import { openModelMenu } from '../models/model-menu.js';
 import { Scope } from '../scope/scope.js';
 import { MODELS } from './pane-const.js';
 import { Pane } from './pane.js';
@@ -104,7 +106,7 @@ Object.assign(Pane.prototype, {
     this.closeBranchMenu();
     const res = await window.swarm.checkoutBranch(this.session.workspaceId, branch, create);
     if (res && res.ok) toast(create ? `created ${branch}` : `switched to ${branch}`);
-    else toast(res && res.error ? res.error : 'checkout failed');
+    else toast(res && res.error ? res.error : 'checkout failed', { error: true });
   },
 
   /* ---- model picker ---- */
@@ -112,23 +114,23 @@ Object.assign(Pane.prototype, {
   /* Switch this agent's model from the chip: the Claude tiers plus the whole
    * OpenRouter catalog, in the filterable menu the + Agent button already
    * uses. The pick is a restart with --continue — not a typed `/model` — for
-   * the reason claudeBase passes the model as a launch flag (sessions.js):
+   * the reason launchCommand passes the model as a launch flag (main/upstreams/harnesses.js):
    * `/model` saves the choice as the user's default for *new* sessions, so an
    * OpenRouter slug picked inside a running agent leaks into every Claude
    * agent started afterwards, which then fails with "It may not exist or you
    * may not have access to it". A restart changes nothing outside this pane,
    * and it is also the only way to reach the rest of the catalog: against a
    * foreign base URL `/model` can only list the four tier aliases the launch
-   * env carries (main/providers.js). */
+   * env carries (main/upstreams/openrouter.js). */
   openModelPicker() {
     if (this.detached) return; // a restart would reattach, ignoring the pick
-    if (!OpenRouterUI.hasBareModels()) {
+    if (!Catalog.hasAny()) {
       toast('add an OpenRouter key, an OpenAI key or a local endpoint in ⌨ Options to switch models');
       return;
     }
     // whichever of the two spellings of the chip is the visible one
     const anchor = this.llmEl.style.display === 'none' ? this.usageModelEl : this.llmEl;
-    OpenRouterUI.openModelMenu(anchor, (model) => {
+    openModelMenu(anchor, (model) => {
       // a bare harness's conversation lives in a store only that same harness
       // can read — resuming a Claude relaunch would `--continue` whatever
       // unrelated claude conversation this folder saw last, and switching
@@ -136,14 +138,14 @@ Object.assign(Pane.prototype, {
       // harnessKey, not harnessOf: the same CLI on the other upstream is a
       // different conversation store too, so moving between them ends the
       // conversation exactly as switching CLI does
-      const was = OpenRouterUI.harnessKey(this.session.model);
-      const resume = !(OpenRouterUI.isBare(this.session.model) && OpenRouterUI.harnessKey(model) !== was);
+      const was = harnessKey(this.session.model);
+      const resume = !(isBare(this.session.model) && harnessKey(model) !== was);
       this.handlers.onRestart(this, { resume, model });
       // the Claude tiers only: every installed catalog appends its own rows
       // to MODELS, and the menu lists those itself. isBare, not a prefix
       // test — the literal one this replaced knew only 'or:'/'oc:', so every
       // other spelling was offered twice
-    }, { extra: MODELS.filter(([v]) => v !== 'default' && !OpenRouterUI.isBare(v)) });
+    }, { extra: MODELS.filter(([v]) => v !== 'default' && !isBare(v)) });
   },
 
   /* ---- scope picker ---- */

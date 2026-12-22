@@ -6,7 +6,7 @@
  * to load an adapter into, but it persists every session to disk as it goes,
  * so this script runs `kiro-cli chat` as its own child (stdio inherited, so
  * the TUI owns the pane's tty) and tails that session beside it, translating
- * it into what main/hooks.js already watches: the hook-state file and a
+ * it into what main/hooks/ already watches: the hook-state file and a
  * Claude-format transcript JSONL.
  *
  * Nothing is written into the user's ~/.kiro. The model, the trust mode and
@@ -124,7 +124,7 @@ function closeTurns(meta, from) {
     const window = Number(info.context_window_tokens) || 0;
     appendUserTurn(userText);
     userText = '';
-    // the transcript must be complete *before* the Stop that makes hooks.js read it
+    // the transcript must be complete *before* the Stop that makes hooks/ read it
     appendTranscript(t.model || info.model_id || args.model, textOf(Array.isArray(ok.content) ? ok.content : []),
       Math.round((pct / 100) * window));
     busy = false;

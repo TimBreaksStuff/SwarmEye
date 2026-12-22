@@ -17,8 +17,7 @@ export function elt(tag, className, text) {
 
 /* ---- floating popovers ----
  * Ten of them hang off a button in this app — the branch menu, the model and
- * scope pickers, the + Agent menu, the bell, the gear, the messenger, the
- * board's categories, the global search — and every one of them was writing
+ * scope pickers, the + Agent menu, the bell, the gear, the messenger — and every one of them was writing
  * out the same two blocks: measure the anchor and clamp the box inside the
  * window, then listen for the click that closes it again. */
 
@@ -30,7 +29,12 @@ const POP_EDGE = 8; // closest the box may sit to a window edge
  * `align: 'left'` pins the box's left edge to the anchor's and pulls it back
  * off the right window edge — that measures the box, so it must already be in
  * the DOM. `align: 'right'` pins its right edge to the anchor's instead, which
- * needs no measurement and is what the top bar's own popovers want.
+ * needs no measurement.
+ *
+ * `align: 'beside'` puts the box to the anchor's right instead of under it —
+ * what the icon rail's popovers want. It lines the box's top up with the
+ * anchor's, or for an anchor in the lower half of the window its bottom, so
+ * a box opened from the rail's foot grows upward. No measurement either.
  *
  * `flip` moves the box above the anchor when it would otherwise run off the
  * bottom. `cap` also limits its height to the room on whichever side it lands,
@@ -40,6 +44,15 @@ const POP_EDGE = 8; // closest the box may sit to a window edge
  * it hanging off the bottom. */
 export function placePop(el, anchor, { align = 'left', gap = POP_GAP, flip = false, cap = false } = {}) {
   const r = anchor.getBoundingClientRect();
+  if (align === 'beside') {
+    // auto, not '': a sheet may give the box a right or a top of its own
+    el.style.right = 'auto';
+    el.style.left = Math.round(r.right + gap) + 'px';
+    const low = r.top > window.innerHeight / 2;
+    el.style.top = low ? 'auto' : Math.max(POP_EDGE, Math.round(r.top)) + 'px';
+    el.style.bottom = low ? Math.max(POP_EDGE, Math.round(window.innerHeight - r.bottom)) + 'px' : 'auto';
+    return;
+  }
   el.style.top = Math.round(r.bottom + gap) + 'px';
   if (align === 'right') {
     el.style.left = '';

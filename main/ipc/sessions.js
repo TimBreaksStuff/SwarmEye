@@ -1,19 +1,14 @@
 /* IPC: the agent sessions themselves — list, create, restart, reattach,
- * rename, export, kill, and the two fire-and-forget streams (write, resize).
+ * rename, kill, and the two fire-and-forget streams (write, resize).
  *
  * Anything reaching the shell command line is re-validated here even when the
  * renderer already checked it: model names, effort flags, scopes, dimensions. */
 
-const { app, ipcMain, dialog } = require('electron');
+const { ipcMain } = require('electron');
 const config = require('../config');
 const roles = require('../roles');
-const providers = require('../providers');
-const local = require('../local');
-const openai = require('../openai');
-const codex = require('../codex');
-const grok = require('../grok');
-const kiro = require('../kiro');
-const cursor = require('../cursor');
+const launchkit = require('../upstreams/launchkit');
+const harnesses = require('../upstreams/harnesses');
 const agentScope = require('../scope');
 const worktree = require('../worktree');
 const path = require('path');
@@ -25,8 +20,8 @@ module.exports = function register(deps) {
 
   /* What became of an agent's worktree when its pane closed (main/worktree.js).
    * A push rather than a return value, because the same answer has to reach the
-   * renderer from three places — the ✕, the board closing a finished task, and
-   * the boot-time reconcile — and only one of them is waiting on a reply. */
+   * renderer from three places — the ✕, an orchestrator closing a finished
+   * worker, and the boot-time reconcile — and only one of them is waiting on a reply. */
   const sayWorktree = (res) => {
     if (!res || res.state === 'empty' || res.state === 'gone') return;
     sendToWin('worktree:notice', res);
@@ -41,30 +36,33 @@ module.exports = function register(deps) {
     // to sessions that didn't survive are dropped here. Not when the probe
     // failed, though: that [] means "couldn't reach tmux", and pruning against
     // it would erase every surviving agent's spend history.
-    if (!ptys.probeFailed) hooks.pruneUsage(sessions.map((s) => s.id));
+    // Alive is more than what got a pane: an agent over the cap, or one whose
+    // reattach failed, runs on in tmux and keeps its metadata. Without tmux
+    // attachExisting answers [], also on a renderer reload with agents running.
+    const live = ptys.tmuxOk ? Object.keys(config.load().sessions || {}) : ptys.list().map((s) => s.id);
+    if (!ptys.probeFailed) hooks.pruneUsage(live);
     /* Trees whose agent didn't survive — a crash, a kill from outside, a pane
      * closed while the app was down — still hold work nobody has landed. Same
      * treatment the ✕ gives, taken late. Never while the tmux probe failed:
      * that "no sessions" is "couldn't ask", and retiring against it would
      * merge every living agent's half-finished work. */
     if (!ptys.probeFailed) {
-      worktree.reconcile(sessions.map((s) => s.id), debugLog)
+      worktree.reconcile(live, debugLog)
         .then((list) => list.forEach(sayWorktree))
         .catch((err) => debugLog('[worktree] reconcile failed: ' + err.message));
     }
     return {
       sessions: sessions.map((s) => ({ ...s, usage: hooks.snapshot(s.id) })),
       persistent: ptys.tmuxOk,
-      // the renderer's orphan-task recovery must not respawn agents for tasks
-      // whose panes are merely unreachable right now
+      // an empty list then means "couldn't reach tmux", not "no agents"
       probeFailed: ptys.probeFailed,
     };
   });
 
-  // role presets for the + Agent picker, the coordinator and the orchestrator.
+  // role presets for the + Agent picker and the orchestrator.
   // The prompt itself stays in main: it is only ever appended at launch, and
   // the renderer has nothing to do with it.
-  ipcMain.handle('roles:list', () => roles.list().map(({ key, label, model }) => ({ key, label, model })));
+  ipcMain.handle('roles:list', () => roles.list().map(({ key, label, model, blurb }) => ({ key, label, model, blurb })));
 
   /* Same arrangement as roles: main/models.js owns the table, the renderer is
    * handed [value, label] pairs and builds every model and effort select from
@@ -73,6 +71,8 @@ module.exports = function register(deps) {
   ipcMain.handle('models:list', () => ({
     models: pairsOf(MODELS),
     efforts: pairsOf(EFFORTS),
+    // the model-value grammar, for renderer/features/models/grammar.js
+    spellings: harnesses.SPELLINGS.map(({ prefix, upstream, harness }) => ({ prefix, upstream, harness })),
   }));
   /* A scope is a permission boundary, so everything about it fails loudly: a
    * path that is no longer there, or a harness with no permission layer to
@@ -90,9 +90,7 @@ module.exports = function register(deps) {
     const list = [].concat(asked.paths || []);
     if (!list.length) return {};
     if (list.length > MAX_SCOPE_PATHS) return { error: 'that scope names too many paths' };
-    if (providers.cleanSlugOf(model) || local.harnessOf(model) || openai.slugOf(model)
-      || codex.harnessOf(model) || grok.harnessOf(model) || kiro.slugOf(model) || cursor.slugOf(model)
-      || providers.isForeign(model)) {
+    if (harnesses.parse(model)) {
       return { error: 'a folder scope needs a Claude agent' };
     }
     const paths = [];
@@ -111,39 +109,10 @@ module.exports = function register(deps) {
     const cfg = config.load();
     const ws = cfg.workspaces.find((w) => w.id === workspaceId);
     if (!ws) { debugLog('[session:create] no-workspace ' + workspaceId); return { ok: false, reason: 'no-workspace' }; }
-    // an OpenRouter model can't launch without the key — fail loudly rather
-    // than silently falling back to a Claude launch the user didn't pick
-    // a local model is nobody's customer: it needs its endpoint saved, and
-    // must never be refused for the want of an OpenRouter key
-    // an OpenAI model is nobody's OpenRouter customer either: it needs its
-    // own key, and must never be refused for the want of OpenRouter's
-    if (local.harnessOf(model)) {
-      if (!local.configured()) return { ok: false, reason: 'local-endpoint' };
-    } else if (openai.slugOf(model)) {
-      if (!openai.configured()) return { ok: false, reason: 'openai-key' };
-    } else if (codex.slugOf(model)) {
-      // the Codex CLI carries its own ChatGPT session; what it can lack is
-      // the login itself, and a pane that launches without one just shows
-      // Codex's own sign-in screen instead of doing the work
-      if (!(await codex.loggedIn())) return { ok: false, reason: 'codex-login' };
-    } else if (grok.slugOf(model)) {
-      // and the Grok CLI carries its own x.ai subscription session, with the
-      // same failure mode when it is missing
-      if (!(await grok.loggedIn())) return { ok: false, reason: 'grok-login' };
-    } else if (kiro.slugOf(model)) {
-      // and the Kiro CLI carries its own AWS login, same failure mode
-      if (!(await kiro.loggedIn())) return { ok: false, reason: 'kiro-login' };
-    } else if (cursor.slugOf(model)) {
-      // and the Cursor CLI carries its own Cursor login, same failure mode
-      if (!(await cursor.loggedIn())) return { ok: false, reason: 'cursor-login' };
-    } else if (codex.foreignHarness(model) || grok.foreignHarness(model)) {
-      // the same subscription in opencode or pi: the credential is *that*
-      // CLI's own login, which this process cannot see — so there is nothing
-      // to check here, and a missing one is the CLI's own sign-in screen in
-      // the pane rather than a refusal SwarmEye invented
-    } else if ((providers.cleanSlugOf(model) || providers.isForeign(model)) && !providers.hasKey()) {
-      return { ok: false, reason: 'openrouter-key' };
-    }
+    // each upstream's own credential, checked before anything is spawned —
+    // never a silent fall-back to a Claude launch the user didn't pick
+    const refused = await harnesses.launchRefusal(model);
+    if (refused) return { ok: false, reason: refused };
     // checked against the workspace before anything is spawned, so a bad
     // scope costs nothing to refuse
     const scoped = checkScope(scope, ws.path, model);
@@ -159,7 +128,7 @@ module.exports = function register(deps) {
     const agentName = worktree.enabled() ? ptys.pickAgentName() : undefined;
     const wt = await worktree.create(ws, agentName, debugLog);
     try {
-      // resumeId is re-validated again in claudeBase, since it lands in a
+      // resumeId is re-validated again in launchCommand, since it lands in a
       // shell command line. role is only ever a key into main's own table,
       // never free text.
       const session = ptys.spawn(ws, cols || 80, rows || 24, {
@@ -169,11 +138,12 @@ module.exports = function register(deps) {
         role: roles.has(role) ? role : undefined,
         effort: EFFORT_FLAGS.includes(String(effort || '')) ? effort : undefined,
         scope: scoped.scope,
-        // the skill folders flagged "In OpenRouter agents" — resolved here
-        // because the skills manager lives in main, not in the pty layer. All
-        // three bare harnesses take them; each builder has its own way in.
-        orSkills: providers.cleanSlugOf(model) || local.harnessOf(model) || openai.slugOf(model)
-      || codex.harnessOf(model) || grok.harnessOf(model) || providers.isForeign(model) ? skills.orSkillDirs(ws.id) : undefined,
+        // skill folders resolved here because the skills manager lives in
+        // main, not in the pty layer. orSkills is the full-text injection
+        // ("In OpenRouter agents"); skillDirs is discovery of every enabled
+        // skill, which pi and opencode do not share with Claude on their own.
+        orSkills: harnesses.takesSkills(model) ? skills.orSkillDirs(ws.id) : undefined,
+        skillDirs: harnesses.takesSkills(model) ? skills.harnessSkillDirs(ws.id) : undefined,
       });
       worktree.attach(session.id, wt);
       debugLog('[session:create] ok ' + session.id + ' "' + session.agentName + '" in ' + session.cwd);
@@ -200,23 +170,21 @@ module.exports = function register(deps) {
     // a clean agent's conversation lives in its own messages file, keyed by
     // the pane's previous session id — resume is only offered when it exists
     let continueFrom;
-    if (payload.resume && (providers.cleanSlugOf(payload.model) || local.slugOf(payload.model) || openai.slugOf(payload.model))
+    const launched = harnesses.parse(payload.model);
+    if (payload.resume && launched && launched.harness === 'clean'
       && /^[A-Za-z0-9_-]{1,64}$/.test(String(payload.oldId || ''))) {
       try {
         const dir = path.join(hooks.stateDir, '..', 'clean-transcripts');
         if (fs.readdirSync(dir).some((f) => f.startsWith(payload.oldId) && f.endsWith('.messages.json'))) continueFrom = payload.oldId;
       } catch { /* nothing to continue */ }
     }
-    // opencode and pi own their conversations; their adapter parked the id
+    // every foreign harness owns its conversation; its adapter parked the id
     // beside the transcript of the pane being restarted. No file means the
     // pane never got that far — launch fresh rather than fail.
     let resumeId;
-    const foreignHarness = providers.foreignHarness(payload.model) || local.foreignHarness(payload.model)
-      || codex.foreignHarness(payload.model) || grok.foreignHarness(payload.model)
-      || (codex.slugOf(payload.model) ? 'codex' : grok.slugOf(payload.model) ? 'grok'
-        : kiro.slugOf(payload.model) ? 'kiro' : cursor.slugOf(payload.model) ? 'cursor' : null);
+    const foreignHarness = launched && launched.harness !== 'clean' ? launched.harness : null;
     if (payload.resume && foreignHarness) {
-      resumeId = providers.foreignResumeId(hooks.stateDir, foreignHarness, String(payload.oldId || '')) || undefined;
+      resumeId = launchkit.foreignResumeId(hooks.stateDir, foreignHarness, String(payload.oldId || '')) || undefined;
       if (resumeId) continueFrom = payload.oldId; // keep appending the old transcript, so the cost tally carries on
     }
     /* ↻ stays in the tree the conversation was held in: `claude --continue`
@@ -236,32 +204,20 @@ module.exports = function register(deps) {
         rows: payload.rows,
         resume: !!payload.resume,
         role: roles.has(payload.role) ? payload.role : undefined,
-        // same whitelist task:create applies — it lands in the same launch
-        // flag — plus the third-party harnesses, which the board does not
-        // offer but a pane restart must not silently drop: an unlisted value
-        // comes back as a plain Claude agent nobody asked for
-        model: (MODEL_FLAGS.includes(payload.model) || providers.cleanSlugOf(payload.model)
-          || local.harnessOf(payload.model) || openai.slugOf(payload.model)
-          || codex.harnessOf(payload.model) || grok.harnessOf(payload.model)
-          || kiro.slugOf(payload.model) || cursor.slugOf(payload.model)
-          || providers.isForeign(payload.model)) ? payload.model : undefined,
+        // the launch-flag whitelist plus the third-party harnesses, which a
+        // pane restart must not silently drop: an unlisted value comes back as
+        // a plain Claude agent nobody asked for
+        model: (MODEL_FLAGS.includes(payload.model) || launched) ? payload.model : undefined,
         continueFrom,
         resumeId,
-        orSkills: providers.cleanSlugOf(payload.model) || local.harnessOf(payload.model)
-          || openai.slugOf(payload.model) || providers.isForeign(payload.model)
-          || codex.foreignHarness(payload.model) || grok.foreignHarness(payload.model)
-          ? skills.orSkillDirs(ws.id) : undefined,
+        orSkills: harnesses.takesSkills(payload.model) ? skills.orSkillDirs(ws.id) : undefined,
+        skillDirs: harnesses.takesSkills(payload.model) ? skills.harnessSkillDirs(ws.id) : undefined,
         replaceId: /^s_[A-Za-z0-9]+$/.test(String(payload.oldId || '')) ? payload.oldId : undefined,
         scope: scoped.scope,
       });
       // the tree follows the pane onto its new id, or the retire that closes
       // it would find nothing to land
       if (wt && payload.oldId && session.id !== payload.oldId) worktree.inherit(payload.oldId, session.id);
-      if (payload.oldId && session.id !== payload.oldId) {
-        const tasks = config.load().tasks || [];
-        const next = tasks.map((t) => t.paneId === payload.oldId ? { ...t, paneId: session.id } : t);
-        if (next.some((t, i) => t !== tasks[i])) config.patch({ tasks: next });
-      }
       debugLog('[session:restart] ok ' + session.id + ' "' + session.agentName + '" wanted-resume=' + !!payload.resume + ' resumed=' + resumed);
       return { ok: true, session, resumed };
     } catch (err) {
@@ -289,27 +245,6 @@ module.exports = function register(deps) {
       return { ok: true, session };
     } catch (err) {
       debugLog('[session:reattach] FAIL ' + id + ' ' + err.message);
-      return { ok: false, reason: err.message };
-    }
-  });
-
-  // save a pane's scrollback; the renderer sends the text, we pick the file
-  ipcMain.handle('session:export', async (e, { name, text }) => {
-    const safe = String(name || 'agent').replace(/[^A-Za-z0-9 _.-]/g, '_').slice(0, 40).trim() || 'agent';
-    const stamp = new Date().toISOString().slice(0, 16).replace(/[T:]/g, '-');
-    // plain text, always: what the renderer sends is a pane's scrollback
-    // (getBufferText), and the HTML half of this used to branch on an `ext`
-    // that was never declared — every export died on a ReferenceError
-    const res = await dialog.showSaveDialog(deps.win, {
-      title: 'Save transcript',
-      defaultPath: path.join(app.getPath('documents'), `${safe} ${stamp}.txt`),
-      filters: [{ name: 'Text', extensions: ['txt'] }],
-    });
-    if (res.canceled || !res.filePath) return { canceled: true };
-    try {
-      await fs.promises.writeFile(res.filePath, String(text || ''), 'utf8');
-      return { ok: true, path: res.filePath };
-    } catch (err) {
       return { ok: false, reason: err.message };
     }
   });

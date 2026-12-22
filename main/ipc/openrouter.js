@@ -1,33 +1,33 @@
 /* IPC: the OpenRouter key, its catalog and its spend.
  *
  * The key itself never crosses this boundary — `openrouter:status` reports
- * counts, and every slug is charset-checked in main/providers.js because it
+ * counts, and every slug is charset-checked in main/upstreams/openrouter.js because it
  * lands in a single-quoted tmux command. */
 
 const { ipcMain } = require('electron');
-const providers = require('../providers');
+const openrouter = require('../upstreams/openrouter');
 
 module.exports = function register(deps) {
-  ipcMain.handle('openrouter:status', () => providers.status());
+  ipcMain.handle('openrouter:status', () => openrouter.status());
 
   ipcMain.handle('openrouter:set-key', async (e, key) => {
     try {
-      providers.setKey(String(key || '').trim());
-      await providers.fetchCatalog();
+      openrouter.setKey(String(key || '').trim());
+      await openrouter.fetchCatalog();
     } catch (err) {
-      return { ...providers.status(), error: String((err && err.message) || err) };
+      return { ...openrouter.status(), error: String((err && err.message) || err) };
     }
-    return providers.status();
+    return openrouter.status();
   });
 
   ipcMain.handle('openrouter:clear-key', () => {
-    providers.clearKey();
-    return providers.status();
+    openrouter.clearKey();
+    return openrouter.status();
   });
 
   ipcMain.handle('openrouter:spend', async () => {
     try {
-      return await providers.fetchSpend();
+      return await openrouter.fetchSpend();
     } catch {
       return null; // the chip just stays as it was; the next poll retries
     }
@@ -35,10 +35,10 @@ module.exports = function register(deps) {
 
   ipcMain.handle('openrouter:refresh', async () => {
     try {
-      await providers.fetchCatalog();
+      await openrouter.fetchCatalog();
     } catch (err) {
-      return { ...providers.status(), error: String((err && err.message) || err) };
+      return { ...openrouter.status(), error: String((err && err.message) || err) };
     }
-    return providers.status();
+    return openrouter.status();
   });
 };

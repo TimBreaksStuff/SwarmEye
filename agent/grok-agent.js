@@ -7,7 +7,7 @@
  * adapter into either, but it does persist every session to disk as it goes,
  * so this script runs `grok` as its own child (stdio inherited, so the TUI
  * owns the pane's tty exactly as if it had been launched directly) and tails
- * that session log beside it, translating it into what main/hooks.js already
+ * that session log beside it, translating it into what main/hooks/ already
  * watches: the hook-state file (busy / waiting / done + the call in flight)
  * and a Claude-format transcript JSONL (tokens, context, model, summary).
  *
@@ -63,7 +63,7 @@ const { args, passthrough, cwd, writeState, appendUserTurn, appendAssistant, sav
   harness('grok', { system: true });
 const grokHome = process.env.GROK_HOME || path.join(os.homedir(), '.grok');
 
-/* One Claude-format line per completed turn — exactly the fields hooks.js
+/* One Claude-format line per completed turn — exactly the fields hooks/
  * reads on Stop. `usage` is whatever usage.json actually yielded, which may
  * be nothing at all; an empty usage object is the honest reading of a log that
  * did not name its token counts where this could find them.
@@ -108,7 +108,7 @@ const toolName = (u) => {
   return TOOL_NAMES[key] || String(raw);
 };
 
-/* hooks.js reads `command` for the shell tool and shows nothing for the rest,
+/* hooks/ reads `command` for the shell tool and shows nothing for the rest,
  * so the only mapping that earns its line is Grok's own key for it. */
 function toolInput(u) {
   const a = (u.rawInput && typeof u.rawInput === 'object') ? u.rawInput
@@ -212,7 +212,7 @@ function readUsage(dir) {
  * prompt is the sum of several model calls, so the pane's usual arithmetic
  * (input + cache read + cache write of the newest turn) measures the work, not
  * the window. signals.json carries the real figure — `contextTokensUsed`, the
- * same number the TUI's own context tab shows — and main/hooks.js prefers it
+ * same number the TUI's own context tab shows — and main/hooks/ prefers it
  * over its own sum when a transcript reports one. 0 when the file does not name
  * it, which leaves the pane on its own reading rather than on a wrong one. */
 function readContext(dir) {
@@ -245,11 +245,11 @@ function readModel(dir) {
  * workspace reaches the CLI as a WSL path), so the directory name is only ever
  * a *preference*: every session touched since launch is a candidate, the one
  * whose decoded folder name is this cwd wins, and the newest wins otherwise. */
-function findSession(since) {
+function sessions(since) {
   const root = path.join(grokHome, 'sessions');
   const out = [];
   let dirs;
-  try { dirs = fs.readdirSync(root, { withFileTypes: true }); } catch { return null; }
+  try { dirs = fs.readdirSync(root, { withFileTypes: true }); } catch { return out; }
   for (const d of dirs) {
     if (!d.isDirectory()) continue;
     let decoded = d.name;
@@ -262,9 +262,16 @@ function findSession(since) {
       let st;
       try { st = fs.statSync(path.join(dir, 'updates.jsonl')); } catch { continue; }
       if (st.mtimeMs < since) continue;
-      out.push({ dir, id: k.name, at: st.mtimeMs, mine: decoded === cwd });
+      out.push({ dir, id: k.name, at: st.mtimeMs, size: st.size, mine: decoded === cwd });
     }
   }
+  return out;
+}
+
+/* A resumed pane reads the session it resumes and no other. For a fresh one, a
+ * session that was there before the launch is another agent's. */
+function findSession(since) {
+  const out = sessions(since).filter((s) => (args.resume ? s.id === args.resume : !before.has(s.dir)));
   if (!out.length) return null;
   out.sort((a, b) => (b.mine - a.mine) || (b.at - a.at));
   return out[0];
@@ -276,7 +283,7 @@ function findSession(since) {
  * partial line is held over to the next tick. */
 function tail(dir, onQuiet) {
   const file = path.join(dir, 'updates.jsonl');
-  let offset = 0;
+  let offset = before.get(dir) || 0; // a resumed session's history is already in the transcript
   let rest = '';
   let gone = 0;
   const tick = () => {
@@ -320,7 +327,7 @@ function maybeCloseTurn(dir, force) {
   turn = null;
   if (t.user) appendUserTurn(t.user.trim());
   model = readModel(dir);
-  // the transcript must be complete *before* the Stop that makes hooks.js
+  // the transcript must be complete *before* the Stop that makes hooks/
   // read it
   appendTranscript(model, t.text.trim(), readUsage(dir), Date.now() - t.startedMs, readContext(dir));
   writeState('Stop');
@@ -345,6 +352,11 @@ if (args.system) grokArgs.push('--rules', args.system);
 grokArgs.push(...passthrough);
 
 let dir = null;
+const atLaunch = sessions(0);
+const before = new Map(atLaunch.map((s) => [s.dir, s.size])); // there at launch -> its log's size then
+// usage.json holds session totals: what a resumed session already spent is counted
+const resumed = atLaunch.find((s) => s.id === args.resume);
+if (resumed) readUsage(resumed.dir);
 const started = Date.now() - 5000; // a session created just before we looked
 run({
   bin: 'grok',

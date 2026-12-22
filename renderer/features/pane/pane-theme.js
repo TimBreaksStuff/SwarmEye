@@ -67,22 +67,13 @@ const DARK_RAMP = {
   ...ANSI_RAMP,
 };
 
-/* The twelve accent variants of `light`: same page, same ramp, and only the
+/* The three accent variants of `light`: same page, same ramp, and only the
  * cursor and the selection follow the accent — so that pair is the whole
  * entry. [name, cursor, selection-rgb]; the selection is that hue at 0.25. */
 const LIGHT_ACCENTS = [
   ['blue', '#1e40af', '29, 78, 216'],
-  ['neoblue', '#0043c7', '0, 87, 255'],
   ['purple', '#5b21b6', '109, 40, 217'],
   ['teal', '#115e59', '15, 118, 110'],
-  ['rose', '#9f1239', '190, 18, 60'],
-  ['violet', '#6d28d9', '124, 58, 237'],
-  ['sky', '#075985', '3, 105, 161'],
-  ['indigo', '#3730a3', '67, 56, 202'],
-  ['fuchsia', '#86198f', '162, 28, 175'],
-  ['emerald', '#065f46', '4, 120, 87'],
-  ['amber', '#7a4700', '154, 91, 0'],
-  ['slate', '#334155', '71, 85, 105'],
 ];
 
 const XTERM_THEMES = {
@@ -147,10 +138,7 @@ function paneTheme(palette) {
  * block the TUI paints (input box, selected row, diff gutter) into near-black
  * *with near-black text on it*. Hence the option, not a palette rewrite. */
 /* must match the overlay-off selector list in app.css */
-const LIGHT_THEMES = new Set([
-  'light', 'blue', 'neoblue', 'purple', 'teal', 'rose', 'violet',
-  'sky', 'indigo', 'fuchsia', 'emerald', 'amber', 'slate',
-]);
+const LIGHT_THEMES = new Set(['light', 'blue', 'purple', 'teal']);
 
 // WCAG AA for text. Left at 1 (xterm's "off") for the dark themes, whose
 // panes are the backdrop agents already assume.

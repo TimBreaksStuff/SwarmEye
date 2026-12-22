@@ -1,7 +1,7 @@
-/* ---- Settings: the ⌨ Options popover and every preference in it ----
+/* ---- Settings: the Options view and every preference in it ----
  *
- * Split out of app.js. Everything here is one of three things: the popover's
- * own open/close, one option's wiring, or ↺ Reset. Nothing else in the app
+ * Split out of app.js. Everything here is one of three things: the filter,
+ * one option's wiring, or ↺ Reset (opening the view is features/views/). Nothing else in the app
  * writes a preference, so this is the whole surface.
  *
  * Options the rest of the app reads back are `export let` — an ES module's
@@ -13,31 +13,27 @@
  * module is loaded by app.js, never the other way round.
  */
 
-/* The mode/model/effort tables come from pane-const.js, not from Pane's
- * statics. Same arrays either way — Pane.MODELS *is* this one, which is why an
- * OpenRouter catalog pushed into it shows up in every picker — but reading
- * them here off the class meant importing the class, and the class imports
- * openrouter.js, which imports this file. That cycle is what left `Pane` in
+/* The mode/model/effort tables come from pane-const.js, not from the Pane
+ * class. One array for every picker, which is why an OpenRouter catalog
+ * pushed into it shows up in all of them — and reading it off the class meant
+ * importing the class, which imports openrouter.js, which imports this file. That cycle is what left `Pane` in
  * the temporal dead zone while this module built its selects. */
 import { EFFORTS, MODELS, MODES, setAutoOrganize, setClaudeDiffPanel, setShowInitialCommand, setShowUsagePanel, setSkipPermissions } from '../pane/pane-const.js';
 import { DEFAULT_FONT_SIZE, DEFAULT_FONT_WEIGHT, getDefaultFontSize, getDefaultFontWeight, getMinContrast, setDefaultFontSize, setDefaultFontWeight, setMonoFont, setXtermTheme } from '../pane/pane-theme.js';
 
 import { Confirm } from '../../lib/confirm.js';
-import { placePop } from '../../lib/dom.js';
-import { Board } from '../board/board.js';
 import { Launcher } from '../launcher/launcher.js';
-import { OpenRouterUI } from '../openrouter/openrouter.js';
-import { Topbar } from '../rail/topbar.js';
+import { applyNewAgentProvider } from '../models/provider-menu.js';
+import { setUsageSection } from '../usage/usage-view.js';
 import { Sounds } from '../sounds/sounds.js';
+import { initNav } from './settings-nav.js';
 
-/* keyboard-shortcuts / options popover. Looked up at module scope because
- * app.js's ESCAPABLE list closes over both of them. */
-export const kbdPop = document.getElementById('kbd-pop');
-export const kbdShortcutsPop = document.getElementById('kbd-shortcuts-pop');
-/* the top bar's gear. Exported because the update pill opens the popover by
+/* the Options view. Opening and closing it — the gear, Close, Escape — is
+ * features/views/, which owns every full view in the grid's slot. */
+const kbdPop = document.getElementById('kbd-pop');
+/* the icon rail's gear. Exported because the update pill opens the view by
  * clicking it. */
 export const kbdHelpBtn = document.getElementById('kbd-help');
-const kbdShortcutsBtn = document.getElementById('kbd-shortcuts-btn');
 
 /* colour theme — swatches in the ⌨ popover; persisted locally. */
 const themeDots = document.querySelectorAll('#theme-opts .theme-dot');
@@ -45,18 +41,20 @@ const themeDots = document.querySelectorAll('#theme-opts .theme-dot');
 /* "Native Apple style" (macOS only). Its renderer half is instant — one
  * attribute switches styles/native-mac.css on, the terminal font follows and
  * the theme starts tracking System Settings; its window half (traffic lights
- * in the top bar, the translucent sidebar) is decided at createWindow, so the
+ * over the icon rail, the translucent sidebar) is decided at createWindow, so the
  * row carries a Restart button rather than pretending the flip was complete. */
 const nativeRow = document.getElementById('native-style-row');
 const nativeRestartBtn = document.getElementById('native-style-restart');
+const reduceRow = document.getElementById('reduce-transparency-row');
+const overlayRow = document.getElementById('theme-overlay-row');
 const osDark = window.matchMedia('(prefers-color-scheme: dark)');
 let nativeStyle = false;
 
 /* Light/dark while the native style is on. "system" is the mode the option
  * ships in — follow System Settings, the way a Mac app does — and the other
  * two override it, because the swatch row (which is inert in this mode) is no
- * longer the place to say so. The button lives in the top bar's action
- * cluster, left of the gear, and is hidden whenever the option is off. */
+ * longer the place to say so. The button lives in the icon rail, last of
+ * its action buttons, and is hidden whenever the option is off. */
 const appearanceBtn = document.getElementById('appearance-btn');
 const APPEARANCE_MODES = ['system', 'light', 'dark'];
 const APPEARANCE_TIP = {
@@ -85,8 +83,6 @@ const storedTheme = () => {
 
 /* option values the rest of the app reads. Assigned here, imported live. */
 export let maxAgents = 10; // cap on simultaneous agents — also stored in config
-export let autoUsageLimit = 85; // usage-% ceiling for auto-scheduled tasks — also stored in config
-export let taskSummaries = true;
 export let desktopNotifs = true;
 export let notifSpeech = false;
 export let notifSound = localStorage.getItem('swarmeye.notifSound') || 'chime';
@@ -96,17 +92,23 @@ const leftbarEl = document.getElementById('leftbar'); // also drives the rail's 
 /* set once by init() — what an option's effect needs from app.js */
 let ctx = null;
 
-/* The two ± text-size controls (⌨ popover) do the same four things: clamp to
+/* The ± size controls (⌨ popover) do the same four things: clamp to
  * 0.7–1.6 in 0.1 steps, scale the elements they own, label the percentage,
- * persist. They differ only in which elements and which storage key.
+ * persist. They differ only in which elements and which storage key — and in
+ * how they scale: CSS zoom by default, or, given `prop`, a custom property
+ * the element's own sheets multiply their font sizes by (text only, the box
+ * keeps its size).
  *
  * `elements` is a thunk so the lookups happen at click time rather than at
  * module load, which avoids depending on the order the popovers are built. */
-function makeZoomControl({ storageKey, elements, valueEl, downId, upId }) {
+function makeZoomControl({ storageKey, elements, valueEl, downId, upId, prop }) {
   let zoom = Number(localStorage.getItem(storageKey)) || 1;
   const apply = (z) => {
     zoom = Math.round(Math.max(0.7, Math.min(1.6, z)) * 10) / 10;
-    for (const el of elements()) el.style.zoom = zoom;
+    for (const el of elements()) {
+      if (prop) el.style.setProperty(prop, String(zoom));
+      else el.style.zoom = zoom;
+    }
     valueEl.textContent = Math.round(zoom * 100) + '%';
     localStorage.setItem(storageKey, String(zoom));
   };
@@ -178,7 +180,7 @@ function engineRow({ statusId, btnId, logId, installed, install, onProgress, okT
     // engine works straight away — no app restart
     if (res.ok) ctx.toast(okToast);
     else if (res.reason === 'busy') ctx.toast('an install is already running');
-    else ctx.toast(failToast);
+    else ctx.toast(failToast, { error: true });
     refresh();
   });
 
@@ -186,19 +188,15 @@ function engineRow({ statusId, btnId, logId, installed, install, onProgress, okT
 }
 
 /* left menu style — collapsed (icons only, hover to preview the expanded
- * view) or expanded (always shows workspace names + usage gauges); the
- * "Small left menu" checkbox in the ⌨ popover, persisted locally. New installs
- * default to expanded (checkbox unchecked). */
+ * view) or expanded (always shows workspace names + usage gauges); the top
+ * bar's toggle button, persisted locally. New installs default to expanded. */
 let leftbarStyle = localStorage.getItem('swarmeye.leftbarStyle') || 'expanded';
-const leftbarSmallToggle = document.getElementById('leftbar-small-toggle');
 const leftbarToggleBtn = document.getElementById('leftbar-toggle');
 function applyLeftbarStyle(style) {
   leftbarStyle = style === 'collapsed' ? 'collapsed' : 'expanded';
   localStorage.setItem('swarmeye.leftbarStyle', leftbarStyle);
   leftbarEl.classList.toggle('expanded', leftbarStyle === 'expanded');
   if (leftbarStyle === 'expanded') leftbarEl.classList.remove('hover-expanded');
-  leftbarSmallToggle.checked = leftbarStyle === 'collapsed';
-  // the top-bar button shows the same state the checkbox does
   leftbarToggleBtn.setAttribute('aria-pressed', leftbarStyle === 'expanded' ? 'true' : 'false');
 }
 
@@ -249,6 +247,10 @@ function applySkipPermissions(on) {
  * taken at spawn. Nothing in the renderer acts on it; the checkbox is the
  * whole surface. */
 const worktreesToggle = document.getElementById('worktrees-toggle');
+function applyWorktrees(on) {
+  worktreesToggle.checked = on;
+  window.swarm.setWorktrees(on);
+}
 
 const templatePath = document.getElementById('claude-template-path');
 const templateClear = document.getElementById('claude-template-clear');
@@ -263,15 +265,14 @@ function showTemplate(st) {
 
 /* The ⌨ popover's three default pickers are one control three times: fill the
  * select from a Pane table, persist the choice locally, and mirror it into the
- * task board's matching per-task select. They differ only in the table, the
- * storage key, and — for start mode — one extra coupling. */
+ * launch card's matching select. They differ only in the table, the storage
+ * key, and — for start mode — one extra coupling. */
 const DEFAULT_PICKERS = [
   {
     id: 'default-startmode-sel',
     table: () => MODES,
     key: 'defaultStartMode',
-    // 'default' is relabeled from MODES' own "manual" the same way the
-    // task board's picker does, so the two read as the same choice
+    // 'default' is relabeled from MODES' own "manual"
     optionText: (value, label) => (value === 'default' ? 'default' : label),
     // bypass ("auto") only exists in claude's Shift+Tab cycle when it was
     // launched with --allow-dangerously-skip-permissions, so picking it here
@@ -302,21 +303,24 @@ async function resetOptions() {
   applyLeftbarStyle('expanded');
   applied.anthropicUsage(true);
   applied.openrouterUsage(true);
+  applied.grokUsage(true);
   applied.topbarZoom(1);
-  applied.boardZoom(1);
+  applied.leftbarText(1);
+  applied.viewZoom(1);
+  applied.paneChromeText(1);
   applied.agentFontSize(DEFAULT_FONT_SIZE);
   applied.agentFontWeight(DEFAULT_FONT_WEIGHT);
   await applied.maxAgents(10);
-  await applied.autoUsageLimit(85);
   applySkipPermissions(false);
+  applyWorktrees(false);
   applied.showInitialCommand(false);
   applied.usagePanel(false);
+  applied.claudeDiffPanel(false);
   applied.autoOrganize(true);
   applied.agentPadding(true);
   for (const { key } of DEFAULT_PICKERS) applyDefault[key]('default');
   applied.defaultFocus(false);
-  OpenRouterUI.applyNewAgentProvider('ask');
-  applied.taskSummary(true);
+  applyNewAgentProvider('ask');
   applied.desktopNotifs(true);
   applied.notifSpeech(false);
   applyAppearance('system');
@@ -330,13 +334,11 @@ async function resetOptions() {
   ctx.toast('options reset to default');
 }
 
-/* The stored half of the settings: main owns these three, so they arrive with
+/* The stored half of the settings: main owns these, so they arrive with
  * the rest of the config at boot rather than from localStorage. */
 export function applyConfig(cfg) {
   maxAgents = cfg.maxAgents || 10;
   document.getElementById('max-agents-val').textContent = maxAgents;
-  autoUsageLimit = cfg.autoUsageLimit ?? 85;
-  document.getElementById('auto-limit-val').textContent = autoUsageLimit + '%';
   // straight from the stored value: applySkipPermissions would push it back to
   // main, which already has it
   skipPermissionsToggle.checked = !!cfg.skipPermissions;
@@ -351,110 +353,35 @@ export function applyConfig(cfg) {
 export function init(context) {
   ctx = context;
 
-  /* ---- the popover itself ---- */
-  kbdHelpBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    if (kbdPop.hidden) {
-      ctx.closeNotifPop(); // popovers are mutually exclusive
-      // anchor the popover below the gear button — it sits in the top bar's
-      // icon group, so it drops down right-aligned with the button (dom.js)
-      kbdPop.style.bottom = '';
-      placePop(kbdPop, kbdHelpBtn, { align: 'right', gap: 8 });
-    }
-    kbdPop.hidden = !kbdPop.hidden;
-    if (kbdPop.hidden) kbdShortcutsPop.hidden = true;
-  });
-  document.addEventListener('click', (e) => {
-    // the alt-models picker (Options → Setup → ＋) floats on document.body, so
-    // a click into it is not "outside" even though kbdPop doesn't contain it
-    if (!kbdPop.hidden && !kbdPop.contains(e.target) && !kbdShortcutsPop.contains(e.target) && !e.target.closest('.or-model-menu')) kbdPop.hidden = true;
-    if (!kbdShortcutsPop.hidden && !kbdShortcutsPop.contains(e.target) && !kbdShortcutsBtn.contains(e.target)) kbdShortcutsPop.hidden = true;
-  });
+  /* ---- section nav and "Find a setting" (settings-nav.js) ---- */
 
-  /* ---- filter ---- */
-
-  /* Typed into the box in the header bar, left of Reset: rows whose label or
-   * tooltip don't match hide, sections left empty disappear. Built here
-   * rather than in index.html: one element, and index.html is contended. */
-  const filterEl = document.createElement('input');
-  filterEl.id = 'options-filter';
-  filterEl.type = 'search';
-  filterEl.placeholder = 'Filter options…';
-  filterEl.spellcheck = false;
-  document.getElementById('options-reset-btn').before(filterEl);
-  const filterSects = [...kbdPop.querySelectorAll('.kbd-sect')];
-  const submenuBtn = kbdPop.querySelector('.kbd-submenu-btn');
-  // the sections stopped being an accordion when the popover went two-column:
-  // every group is open all the time, the summary is just its header (CSS
-  // makes it inert), and the <details> markup simply stays as it is
-  for (const sect of filterSects) {
-    sect.open = true;
-    // pointer-events:none stops the mouse; this stops the keyboard path too
-    sect.addEventListener('toggle', () => { if (!sect.open) sect.open = true; });
-  }
-  const applyFilter = () => {
-    const q = filterEl.value.trim().toLowerCase();
-    for (const sect of filterSects) {
-      let any = false;
-      for (const row of sect.querySelectorAll('.kbd-row')) {
-        const tip = row.querySelector('[data-tip]');
-        const hit = !q || (row.textContent + ' ' + (tip ? tip.dataset.tip : '')).toLowerCase().includes(q);
-        row.style.display = hit ? '' : 'none';
-        any = any || hit;
-      }
-      sect.style.display = !q || any ? '' : 'none';
-    }
-    submenuBtn.style.display = !q || submenuBtn.textContent.toLowerCase().includes(q) ? '' : 'none';
-  };
-  filterEl.addEventListener('input', applyFilter);
-  filterEl.addEventListener('keydown', (e) => {
-    // Esc clears the filter first, then (empty) bubbles to close the popover;
-    // anything else stays out of the document-level shortcut handler
-    if (e.key === 'Escape' && filterEl.value) {
-      filterEl.value = '';
-      applyFilter();
-      e.stopPropagation();
-    } else if (e.key !== 'Escape') e.stopPropagation();
-  });
-
-  /* keyboard-shortcuts submenu — a nested popover launched from a button inside
-   * the Options popover. It anchors beside kbd-pop itself rather than below the
-   * button: the button sits near the bottom of kbd-pop's content, so opening
-   * downward would risk running off-screen the way the Archived popover once
-   * did. kbd-pop hangs off the right edge now, so this one opens to its left. */
-  kbdShortcutsBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    if (kbdShortcutsPop.hidden) {
-      const popRect = kbdPop.getBoundingClientRect();
-      const btnRect = kbdShortcutsBtn.getBoundingClientRect();
-      kbdShortcutsPop.style.left = '';
-      kbdShortcutsPop.style.right = Math.min(
-        Math.round(window.innerWidth - popRect.left + 12),
-        Math.max(8, window.innerWidth - 408)
-      ) + 'px';
-      kbdShortcutsPop.style.bottom = Math.max(8, Math.round(window.innerHeight - btnRect.bottom)) + 'px';
-    }
-    kbdShortcutsPop.hidden = !kbdShortcutsPop.hidden;
-  });
+  initNav(kbdPop);
 
   /* ---- appearance ---- */
 
-  /* menu-bar (top bar + icon rail) scale, plus the sub-menus anchored to it
-   * (search, notifications). The options popover is excluded: its text
-   * size is owned by "Task board, Skills & Options text size" instead. */
+  /* icon rail scale. The left menu beside it has its own text size below;
+   * the options popover is owned by "Skills & Options text size". The storage key keeps the name
+   * it had when this one control scaled both. */
   applied.topbarZoom = makeZoomControl({
     storageKey: 'swarmeye.topbarZoom',
-    elements: () => [
-      document.getElementById('topbar'),
-      leftbarEl,
-      ctx.notifPopEl,
-    ],
+    elements: () => [document.getElementById('iconrail')],
     valueEl: document.getElementById('ui-font-val'),
     downId: 'ui-font-down',
     upId: 'ui-font-up',
   });
 
-  leftbarSmallToggle.addEventListener('change', () => applyLeftbarStyle(leftbarSmallToggle.checked ? 'collapsed' : 'expanded'));
+  /* left menu text size: scales the text only, through --leftbar-text, which
+   * every font-size in the rail sheets multiplies by — so the menu keeps its
+   * width and a larger size truncates names rather than pushing the grid */
+  applied.leftbarText = makeZoomControl({
+    storageKey: 'swarmeye.leftbarText',
+    elements: () => [leftbarEl],
+    valueEl: document.getElementById('leftbar-font-val'),
+    downId: 'leftbar-font-down',
+    upId: 'leftbar-font-up',
+    prop: '--leftbar-text',
+  });
+
   leftbarToggleBtn.addEventListener('click', () => applyLeftbarStyle(leftbarStyle === 'expanded' ? 'collapsed' : 'expanded'));
   applyLeftbarStyle(leftbarStyle);
 
@@ -474,50 +401,68 @@ export function init(context) {
     leftbarHoverTimer = setTimeout(() => leftbarEl.classList.remove('hover-expanded'), 200);
   });
 
-  /* task board text scale — the ± control in the central Options popover; persisted locally.
-   * Applies to board-main (new-task form + columns), board-archive, skills-main
-   * and the options popover itself, so every non-terminal UI surface besides the
-   * icon rail/top bar (covered by "Menu bar size") and agent panes shares one text size. */
-  applied.boardZoom = makeZoomControl({
+  /* Skills and Options text scale — the ± control in the Options view;
+   * persisted locally. Applies to the body of both views (the heads keep their
+   * size, the same on each), so every non-terminal UI surface besides the icon rail/left menu
+   * (covered by "Menu bar size") and agent panes shares one text size. The
+   * storage key keeps its task-board-era name so a saved size survives. */
+  applied.viewZoom = makeZoomControl({
     storageKey: 'swarmeye.boardZoom',
     elements: () => [
-      document.getElementById('board-main'),
-      document.getElementById('board-archive'),
       document.getElementById('skills-main'),
-      kbdPop,
-      kbdShortcutsPop,
+      document.getElementById('kbd-main'),
     ],
-    valueEl: document.getElementById('board-font-val'),
-    downId: 'board-font-down',
-    upId: 'board-font-up',
+    valueEl: document.getElementById('view-font-val'),
+    downId: 'view-font-down',
+    upId: 'view-font-up',
   });
 
-  /* agent pane text size — the ± control in the central Options popover; persisted
-   * locally as the default new panes start at (same store Ctrl+/- and the pane's
-   * own buttons write to). Also pushes the new size to every already-open pane,
-   * so it reads as a single "text size" setting rather than just a new-pane default. */
+  /* agent header & footer text size: text only, through --pane-chrome-text,
+   * which every header/footer font-size in the pane sheets multiplies by. Set
+   * on the root so panes opened later inherit it. */
+  applied.paneChromeText = makeZoomControl({
+    storageKey: 'swarmeye.paneChromeText',
+    elements: () => [document.documentElement],
+    valueEl: document.getElementById('pane-chrome-font-val'),
+    downId: 'pane-chrome-font-down',
+    upId: 'pane-chrome-font-up',
+    prop: '--pane-chrome-text',
+  });
+
+  /* agent pane text size — persisted locally, in px, as the default new panes
+   * start at (same store Ctrl+/- and the pane's own buttons write to). Also
+   * pushes the new size to every already-open pane, so it reads as a single
+   * "text size" setting rather than just a new-pane default.
+   *
+   * Shown and stepped in % like every other size here: 100% is
+   * DEFAULT_FONT_SIZE, 70–160% in 10% steps, each rounded to a whole px. A
+   * size Ctrl+/- left between two steps reads as the nearest one. */
   const agentFontVal = document.getElementById('agent-font-val');
+  const agentPct = () => Math.round((getDefaultFontSize() / DEFAULT_FONT_SIZE) * 10);
   applied.agentFontSize = (px) => {
     const size = setDefaultFontSize(px);
-    agentFontVal.textContent = size + 'px';
+    agentFontVal.textContent = agentPct() * 10 + '%';
     for (const p of ctx.state.panes.values()) p.setFontSize(size);
   };
-  document.getElementById('agent-font-down').addEventListener('click', () => applied.agentFontSize(getDefaultFontSize() - 1));
-  document.getElementById('agent-font-up').addEventListener('click', () => applied.agentFontSize(getDefaultFontSize() + 1));
+  const stepAgentFont = (d) => {
+    const pct = Math.max(7, Math.min(16, agentPct() + d));
+    applied.agentFontSize(Math.round((DEFAULT_FONT_SIZE * pct) / 10));
+  };
+  document.getElementById('agent-font-down').addEventListener('click', () => stepAgentFont(-1));
+  document.getElementById('agent-font-up').addEventListener('click', () => stepAgentFont(1));
   applied.agentFontSize(getDefaultFontSize());
 
-  /* agent pane text weight — the ± control below the size one, same shape. Its
-   * reason to exist is the light themes: dark text on a near-white pane reads
-   * thinner than the dark themes' light-on-dark at the same weight. */
-  const AGENT_WEIGHT_LABELS = { 300: 'Light', 400: 'Normal', 500: 'Medium', 600: 'Semibold' };
-  const agentWeightVal = document.getElementById('agent-weight-val');
+  /* agent pane text weight — a select of the four named weights (300–600,
+   * settings.html). Its reason to exist is the light themes: dark text on a
+   * near-white pane reads thinner than the dark themes' light-on-dark at the
+   * same weight. */
+  const agentWeightSel = document.getElementById('agent-weight-sel');
   applied.agentFontWeight = (w) => {
     const weight = setDefaultFontWeight(w);
-    agentWeightVal.textContent = AGENT_WEIGHT_LABELS[weight];
+    agentWeightSel.value = String(weight);
     for (const p of ctx.state.panes.values()) p.setFontWeight(weight);
   };
-  document.getElementById('agent-weight-down').addEventListener('click', () => applied.agentFontWeight(getDefaultFontWeight() - 100));
-  document.getElementById('agent-weight-up').addEventListener('click', () => applied.agentFontWeight(getDefaultFontWeight() + 100));
+  agentWeightSel.addEventListener('change', () => applied.agentFontWeight(Number(agentWeightSel.value)));
   applied.agentFontWeight(getDefaultFontWeight());
 
   /* ---- limits ---- */
@@ -529,28 +474,15 @@ export function init(context) {
     maxAgents = res.maxAgents;
     maxAgentsVal.textContent = maxAgents;
     ctx.syncChrome(); // counter and + button follow the new cap
-    ctx.runScheduler(); // a raised cap can immediately unblock queued tasks
   };
   document.getElementById('max-agents-down').addEventListener('click', () => applied.maxAgents(maxAgents - 1));
   document.getElementById('max-agents-up').addEventListener('click', () => applied.maxAgents(maxAgents + 1));
-
-  /* auto-start usage threshold — the ± control in the ⌨ popover; persisted in config */
-  const autoLimitVal = document.getElementById('auto-limit-val');
-  applied.autoUsageLimit = async (n) => {
-    const res = await window.swarm.setAutoUsageLimit(n);
-    autoUsageLimit = res.autoUsageLimit;
-    autoLimitVal.textContent = autoUsageLimit + '%';
-    ctx.renderBoard();
-    ctx.runScheduler(); // a loosened threshold can immediately unblock queued tasks
-  };
-  document.getElementById('auto-limit-down').addEventListener('click', () => applied.autoUsageLimit(autoUsageLimit - 5));
-  document.getElementById('auto-limit-up').addEventListener('click', () => applied.autoUsageLimit(autoUsageLimit + 5));
 
   skipPermissionsToggle.addEventListener('change', () => applySkipPermissions(skipPermissionsToggle.checked));
 
   worktreesToggle.addEventListener('change', () => {
     const on = worktreesToggle.checked;
-    window.swarm.setWorktrees(on);
+    applyWorktrees(on);
     // running agents keep the folder they were launched in — say so, or the
     // flip reads as if it did nothing
     ctx.toast(on
@@ -581,9 +513,9 @@ export function init(context) {
    * heading and the rows out of the rail in either menu size; the OpenRouter
    * and Grok ones stop polling too, and stay hidden anyway while no key and no
    * catalog is saved. */
-  applied.anthropicUsage = boolOption('anthropic-usage-toggle', 'anthropicUsage', true, (on) => Topbar.setUsageSection('anthropic', on));
-  applied.openrouterUsage = boolOption('openrouter-usage-toggle', 'openrouterUsage', true, (on) => Topbar.setUsageSection('openrouter', on));
-  applied.grokUsage = boolOption('grok-usage-toggle', 'grokUsage', true, (on) => Topbar.setUsageSection('grok', on));
+  applied.anthropicUsage = boolOption('anthropic-usage-toggle', 'anthropicUsage', true, (on) => setUsageSection('anthropic', on));
+  applied.openrouterUsage = boolOption('openrouter-usage-toggle', 'openrouterUsage', true, (on) => setUsageSection('openrouter', on));
+  applied.grokUsage = boolOption('grok-usage-toggle', 'grokUsage', true, (on) => setUsageSection('grok', on));
 
   /* "Show cost & context panel" — off by default; the panel eats two rows of
    * every pane's terminal, so opening it re-fits each one */
@@ -652,6 +584,10 @@ export function init(context) {
       p.refit();
     }
     appearanceBtn.hidden = !nativeStyle;
+    // Reduce transparency only has glass to remove under this style; the
+    // overlay's dark-chassis pinning is what this style's palette replaces
+    reduceRow.hidden = !nativeStyle;
+    overlayRow.hidden = nativeStyle;
     applyTheme(nativeStyle ? nativeThemeName() : storedTheme(), !nativeStyle);
     window.swarm.setNativeStyle(nativeStyle);
     // the boot-time apply changes nothing about the frame that is already on
@@ -680,14 +616,6 @@ export function init(context) {
 
   /* ---- notifications ---- */
 
-  /* "Task summary on completion" — on by default. The agent's closing message
-   * is pulled out of the transcript by main/hooks.js on the same read that
-   * already runs at every turn boundary, and lands on the completed card, so the
-   * board says what came of a task without opening its transcript. */
-  applied.taskSummary = boolOption('task-summary-toggle', 'taskSummary', true, (on) => {
-    taskSummaries = on;
-  });
-
   /* "Desktop notifications" — on by default. The taskbar flash and the bell only
    * help while SwarmEye is on screen; this is the one that reaches you with the
    * window minimized behind an editor. Main only raises a toast when the window
@@ -705,6 +633,7 @@ export function init(context) {
     localStorage.setItem('swarmeye.notifSound', notifSound);
     Sounds.play(notifSound); // preview so the pick is audible immediately
   });
+  document.getElementById('notif-sound-play').addEventListener('click', () => Sounds.play(notifSound));
 
   /* "Spoken notifications" — off by default, and dead until the voice engine in
    * the row below is installed. Says which agent finished and what it said last;
@@ -754,7 +683,6 @@ export function init(context) {
     const apply = (name) => {
       sel.value = name;
       localStorage.setItem('swarmeye.' + key, name);
-      Board.setDefaults({ [key]: name });
       Launcher.setDefaults({ [key]: name }); // the empty-workspace card opens on these too
       if (onApply) onApply(name);
     };
@@ -766,7 +694,6 @@ export function init(context) {
   /* default focus mode — a checkbox rather than a select, so it stays its own
    * few lines instead of bending the table above around one odd case */
   applied.defaultFocus = boolOption('default-focus-toggle', 'defaultFocus', false, (on) => {
-    Board.setDefaults({ defaultFocus: on });
     Launcher.setDefaults({ defaultFocus: on });
   });
 

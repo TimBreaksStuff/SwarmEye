@@ -18,5 +18,4 @@ module.
 ## How to test
 
 Run `scripts/setup-stt.sh` once, then click the mic in a pane's header and
-speak; each finished phrase is pasted at that agent's prompt. The new-task
-form's mic does the same into its description box.
+speak; each finished phrase is pasted at that agent's prompt.

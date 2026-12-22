@@ -5,6 +5,16 @@ The file explorer dock.
 A tree of the selected workspace's folder and a plain-text editor for the file
 picked in it, beside the grid. It can be open next to the Preview dock.
 
+- **Look.** A header with the workspace's name, a *Filter files…* field, the
+  tree, and a footer with the top level's folder and file count and the
+  selected name. The top level is split into FOLDERS and FILES; each file has
+  an icon tinted by type (md/ts blue, json orange, js yellow, todo violet,
+  lifted on the dark themes) and a type tag. Rows are `role="treeitem"`
+  buttons with `aria-expanded` / `aria-selected`.
+- **Filter.** Live, by name, over what is loaded — the top level and the
+  folders that are open. A folder shows when its name or something open under
+  it matches; one whose own name matches shows everything open under it.
+  Esc clears it.
 - **Tree.** Folders load as they are expanded. `.git` and whatever the repo's
   `.gitignore` ignores are hidden (`git check-ignore` in `main/files.js`); a
   folder that is not a repo hides only `.git`. It refreshes on open and on ⟳ —
@@ -29,12 +39,12 @@ refuses anything outside the workspace folder, symlinks included.
 ## Files
 
 `explorer.js`, `explorer.css` · `explorer.html` (template `explorer`). The
-topbar button `#explorer-btn` is in `index.html`'s `#topbar-actions` cluster,
-styled by that cluster's rules.
+icon rail button `#explorer-btn` is in `features/rail/rail.html`, styled by
+the rail's rules.
 
 ## Public interface
 
-`Explorer.init({ getWorkspaceId })`, `.setWorkspace(id)`. An ES module.
+`Explorer.init({ getWorkspaceId, getWorkspaceName })`, `.setWorkspace(id)`. An ES module.
 IPC: `window.swarm.listDir`, `.readFile`, `.writeFile`, `.createEntry` →
 `files:*` in `main/ipc/files.js`.
 

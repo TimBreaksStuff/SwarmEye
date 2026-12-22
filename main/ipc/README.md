@@ -17,25 +17,17 @@ registerIpc({
 })
 ```
 
-`index.js` also supplies `projectArchive` — archived tasks always cross IPC
-without their transcripts. Live tasks never carry one either: transcripts are
-stored per task by `main/tasklogs.js` and fetched one id at a time over
-`task:log`.
-
 | File | Channels |
 |---|---|
 | `config.js` | `config:*`, `template:*`, `app:relaunch`, `app:version` |
 | `openrouter.js` | `openrouter:*` |
 | `local.js` | `local:*` |
-| `codex.js` | `codex:*` |
-| `grok.js` | `grok:*` |
-| `kiro.js` | `kiro:*` |
-| `cursor.js` | `cursor:*` |
+| `harness.js` | `harness:status` / `harness:refresh` / `harness:clear` (by id: codex, grok, kiro, cursor), `grok:usage` |
 | `openai.js` | `openai:*` |
 | `telegram.js` | `telegram:*` |
 | `workspaces.js` | `workspace:*`, `areas:read`, `preview:*`, `git:*`, `attach:image` |
 | `files.js` | `files:*` — the file explorer dock |
-| `tasks.js` | `task:*`, `coordinator:split`, `orchestrator:*` |
+| `orchestrator.js` | `orchestrator:*` — the lead agent's plan file |
 | `sessions.js` | `session:*`, `sessions:visible`, `roles:list`, `models:list` |
 | `skills.js` | `skills:*` |
 | `system.js` | `usage:refresh`, `update:*`, `speech:*`, `tts:*`, `clipboard:*`, `notify`, `open-external` |
@@ -46,7 +38,7 @@ stored per task by `main/tasklogs.js` and fetched one id at a time over
   path, so there is nothing to escape out of.
 - **Check for an existing channel before adding one.** Crossing the boundary
   means touching `preload.js` too; several payloads ride channels that already
-  exist (`hooks.js`'s usage and model events go down `session:state`).
+  exist (`hooks/`'s usage and model events go down `session:state`).
 - `win` is read as `deps.win` at call time, never captured.
 
 ## How to test

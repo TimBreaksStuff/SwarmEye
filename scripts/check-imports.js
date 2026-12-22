@@ -4,7 +4,7 @@
  *
  * The renderer has no bundler and no linter, so a module that reads a name it
  * forgot to import is valid JavaScript right up until the line runs. If that
- * line is in a branch only real data reaches — a workspace tile, a task card —
+ * line is in a branch only real data reaches — a workspace tile, a skill row —
  * the app boots perfectly and breaks in front of a user. That is exactly how
  * `Icons` went missing from wsagents.js: the rail threw on the first workspace
  * tile, so a config with seven workspaces rendered one and stopped, while a
@@ -171,7 +171,14 @@ for (const f of files) {
   }
   for (const m of s.matchAll(/(?:^|[^\w.$])([A-Za-z_$][\w$]*)\s*=>/g)) loc.add(m[1]);
   for (const m of s.matchAll(/catch\s*\(\s*([A-Za-z_$][\w$]*)/g)) loc.add(m[1]);
-  for (const m of s.matchAll(/^\s*(?:async\s+|get\s+|set\s+|\*\s*)?([A-Za-z_$][\w$]*)\s*\([^)]*\)\s*\{/gm)) loc.add(m[1]);
+  for (const m of s.matchAll(/^\s*(?:async\s+|get\s+|set\s+|\*\s*)?([A-Za-z_$][\w$]*)\s*\(([^)]*)\)\s*\{/gm)) {
+    loc.add(m[1]);
+    // a method's own parameters (`onResize(pane, cols, rows) {`)
+    for (const x of m[2].split(',')) {
+      const k = x.split('=')[0].replace(/[{}[\]]/g, '').split(':').pop().trim().replace(/^\.\.\./, '');
+      if (k) loc.add(k);
+    }
+  }
   tops[f] = top; locals[f] = loc; imported[f] = imp;
 }
 
@@ -192,7 +199,9 @@ let bad = 0;
 for (const f of files) {
   const s = src[f];
   const seen = new Set();
-  for (const m of s.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)/g)) {
+  // a re-export (`export { a } from './x.js'`) names a binding it never uses
+  const scan = s.replace(/\bexport\s*\{[^}]*\}\s*from\b/g, (m) => m.replace(/[^\n]/g, ' '));
+  for (const m of scan.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)/g)) {
     const n = m[1];
     if (GLOBALS.has(n) || locals[f].has(n) || tops[f].has(n) || imported[f].has(n)) continue;
     const home = declared.get(n);
@@ -210,6 +219,39 @@ for (const f of files) {
     const label = home.exported.length ? 'MISSING IMPORT ' : 'NOT EXPORTED   ';
     console.log(`${label} ${path.relative(ROOT, f)}:${line}  ${n}  <- ${owners.join(', ')}`);
     bad++;
+  }
+}
+
+/* The other half: every `import { a, b as c } from './x.js'` names something
+ * x.js really exports. A wrong source module is a SyntaxError at module link
+ * time — the whole renderer fails to boot — and nothing above sees it, since
+ * the name *is* declared and exported, just by a different file. */
+const exportsOf = new Map();
+for (const f of files) {
+  const out = new Set();
+  for (const m of src[f].matchAll(/^export\s+(?:async\s+)?(?:const|let|var|function|class)\s+([A-Za-z_$][\w$]*)/gm)) out.add(m[1]);
+  for (const m of src[f].matchAll(/^export\s*\{([^}]*)\}/gm)) {
+    for (const part of m[1].split(',')) { const t = part.trim().split(/\s+as\s+/).pop(); if (t) out.add(t); }
+  }
+  exportsOf.set(f, out);
+}
+for (const f of files) {
+  // strip() blanks string contents but keeps every offset, so the specifier is
+  // read out of the raw source at the position the stripped match ends
+  const raw = fs.readFileSync(f, 'utf8');
+  for (const m of src[f].matchAll(/\bimport\s*\{([^}]*)\}\s*from\b/g)) {
+    const spec = /^\s*['"](\.[^'"]+)['"]/.exec(raw.slice(m.index + m[0].length));
+    if (!spec) continue;
+    const target = path.resolve(path.dirname(f), spec[1]);
+    const out = exportsOf.get(target);
+    if (!out) { console.log(`NO SUCH MODULE   ${path.relative(ROOT, f)}  ${spec[1]}`); bad++; continue; }
+    for (const part of m[1].split(',')) {
+      const name = part.trim().split(/\s+as\s+/)[0].trim();
+      if (!name || out.has(name)) continue;
+      const line = src[f].slice(0, m.index).split('\n').length;
+      console.log(`NOT EXPORTED BY  ${path.relative(ROOT, f)}:${line}  ${name}  <- ${path.relative(ROOT, target)}`);
+      bad++;
+    }
   }
 }
 

@@ -1,11 +1,13 @@
 /* SwarmEye — design tokens, ported from temperature2 (dark theme). */
 
+/* Inter, latin subset, the variable 400-700 file (SIL OFL). Self-hosted: the
+ * app runs offline, so nothing is fetched from a font CDN at runtime. */
 @font-face {
-  font-family: 'Space Grotesk';
+  font-family: 'Inter';
   font-style: normal;
-  font-weight: 300 700;
+  font-weight: 400 700;
   font-display: swap;
-  src: url('../fonts/space-grotesk-latin.woff2') format('woff2');
+  src: url('../fonts/inter-latin.woff2') format('woff2');
 }
 @font-face {
   font-family: 'JetBrains Mono';
@@ -42,6 +44,9 @@
 
   --tag: #a78bfa;
   --amber: #f5b544;
+  /* the blocked-on-you pane frame. --amber is tuned as text, and the light
+     themes' text amber is dark enough to read brown as a frame */
+  --amber-frame: #f5b544;
   /* the one "this is going well" green: the cache-hit share in the usage
      footer, and nothing else yet */
   --ok: #4ade80;
@@ -50,14 +55,49 @@
   --pill-hover: rgba(214, 255, 75, 0.08);
   --entry-dot: #58a6ff;
 
-  --font-ui: 'Space Grotesk', system-ui, sans-serif;
+  /* the left-rail chassis: the dark icon rail, the sidebar beside it, and the
+   * raised white-ish surface its search field, usage card and the launch card
+   * sit on. Each theme block below sets its own. */
+  --rail-bg: #050607;
+  --rail-icon: #8a9099;
+  --rail-hover: #15181c;
+  --rail-icon-hover: #ffffff;
+  /* the active tile: a green glow, the green lifted for the dark rail. The
+   * light themes and orange derive theirs from --accent below. */
+  --rail-active: rgba(156, 194, 74, 0.16);
+  --rail-icon-active: #b9d877;
+  --sidebar: #0d0f12;
+  --card: #121519;
+  --shadow-card: 0 24px 60px rgba(0, 0, 0, 0.45);
+
+  --font-ui: 'Inter', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', monospace;
+
+  /* The one size scale every area draws from — the same in every theme, so
+   * only this block sets it. A value off the scale is a value that drifts:
+   * reach for the nearest step, not a new pixel count. */
+  --ctl-h-xs: 28px;   /* compact pills: view buttons, filter and menu chips */
+  --ctl-h-sm: 32px;   /* compact controls: dock icon buttons, inline actions */
+  --ctl-h: 36px;      /* the standard button, field and select */
+  --ctl-h-lg: 40px;   /* the launcher card's hero fields and sidebar search */
+  --r-sm: 6px;        /* small chips, inline inputs */
+  --r: 10px;          /* buttons, fields, tiles */
+  --r-lg: 14px;       /* cards and panels */
+  --r-pill: 999px;    /* anything fully rounded at the ends */
+  --fs-2xs: 10px;     /* tiny badges, counts and pane chips */
+  --fs-xs: 11px;      /* uppercase section labels, badges */
+  --fs-sm: 12px;      /* secondary text, subtitles, meta */
+  --fs: 13px;         /* body and control text */
+  --fs-md: 14px;      /* list rows, dock body titles */
+  --fs-lg: 16px;      /* dock headings */
+  --fs-xl: 28px;      /* page titles */
+  --page-pad: 28px 40px 8px; /* the Skills / Settings page header */
 }
 
 /* Colour themes — override the dark defaults above. Picked in the ⌨ popover,
  * applied via data-theme on <html> (app.js), persisted in localStorage. */
 
-/* The thirteen light themes — one white page and one neutral ramp between
+/* The four light themes — one white page and one neutral ramp between
  * them, with only the accent hue swapped. Everything they share is here; each
  * theme's own block further down carries nothing but its accent.
  *
@@ -69,39 +109,46 @@
  * greys into one. */
 :root[data-theme="light"],
 :root[data-theme="blue"],
-:root[data-theme="neoblue"],
 :root[data-theme="purple"],
-:root[data-theme="teal"],
-:root[data-theme="rose"],
-:root[data-theme="violet"],
-:root[data-theme="sky"],
-:root[data-theme="indigo"],
-:root[data-theme="fuchsia"],
-:root[data-theme="emerald"],
-:root[data-theme="amber"],
-:root[data-theme="slate"] {
-  --bg: #eef0f3;
-  --surface: #f7f8fa;
-  --hover: #e7eaee;
-  --border: #d7dbe1;
-  --border2: #cbd0d8;
-  --border3: #bdc3cc;
-  --border-hover: #a8afb9;
+:root[data-theme="teal"] {
+  /* the left-rail design's neutrals: a #fafafa page,
+   * white surfaces, a zinc ramp. --muted is picked to clear 4.5:1 on
+   * --sidebar, the darkest grey it is drawn on — do not lighten it. */
+  --bg: #fafafa;
+  --surface: #ffffff;
+  --hover: #ececee;
+  --border: #e4e4e7;
+  --border2: #dcdce0;
+  --border3: #cdcdd3;
+  --border-hover: #a1a1aa;
 
-  --text: #1b1e23;
-  --text2: #4d545c;
-  --muted: #646a75;
-  --muted2: #6b7280;
-  --faint: #8b919a;
+  --text: #18181b;
+  --text2: #3f3f46;
+  --muted: #5f5f67;
+  --muted2: #66666e;
+  --faint: #a1a1aa;
 
   --on-accent: #ffffff;
 
-  --header-bg: rgba(247, 248, 250, 0.85);
-  --grid-line: rgba(0, 0, 0, 0.16);
+  --rail-bg: #18181b;
+  --rail-icon: #a1a1aa;
+  --rail-hover: #2a2a2e;
+  /* the accent's glow, and the accent lifted toward white: a light theme's
+   * accent is a dark one, too dim on the dark rail as it is */
+  --rail-active: color-mix(in srgb, var(--accent) 22%, transparent);
+  --rail-icon-active: color-mix(in srgb, var(--accent) 55%, #ffffff);
+  --sidebar: #f4f4f5;
+  --card: #ffffff;
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04), 0 12px 32px rgba(24, 24, 27, 0.06);
+
+  --header-bg: rgba(255, 255, 255, 0.85);
+  /* no honeycomb wash on the light page: the design is flat */
+  --grid-line: transparent;
   --glass: rgba(255, 255, 255, 0.5);
 
   --tag: #7c3aed;
   --amber: #8f5c00;
+  --amber-frame: #e8a317;
   --ok: #14712f;
   --err: #c62828;
   --term-bg: #ffffff;
@@ -113,10 +160,13 @@
  * as a fill (it is the primary button and the active swatch), so these are
  * picked rather than hue-rotated. */
 :root[data-theme="light"] {
-  --accent: #476d0a;
-  --accent-text: #3f6212;
-  --accent-glow: rgba(71, 109, 10, 0.35);
-  --pill-hover: rgba(71, 109, 10, 0.1);
+  --accent: #4d6a14;
+  --accent-text: #4d6a14;
+  --accent-glow: rgba(77, 106, 20, 0.35);
+  --pill-hover: rgba(77, 106, 20, 0.1);
+  /* green: the same active tile as the dark default, not the mix above */
+  --rail-active: rgba(156, 194, 74, 0.16);
+  --rail-icon-active: #b9d877;
 }
 
 :root[data-theme="blue"] {
@@ -124,13 +174,6 @@
   --accent-text: #1e40af;
   --accent-glow: rgba(29, 78, 216, 0.35);
   --pill-hover: rgba(29, 78, 216, 0.1);
-}
-
-:root[data-theme="neoblue"] {
-  --accent: #0057ff;
-  --accent-text: #0043c7;
-  --accent-glow: rgba(0, 87, 255, 0.35);
-  --pill-hover: rgba(0, 87, 255, 0.1);
 }
 
 :root[data-theme="purple"] {
@@ -145,62 +188,6 @@
   --accent-text: #115e59;
   --accent-glow: rgba(15, 118, 110, 0.35);
   --pill-hover: rgba(15, 118, 110, 0.1);
-}
-
-:root[data-theme="rose"] {
-  --accent: #be123c;
-  --accent-text: #9f1239;
-  --accent-glow: rgba(190, 18, 60, 0.35);
-  --pill-hover: rgba(190, 18, 60, 0.1);
-}
-
-:root[data-theme="violet"] {
-  --accent: #7c3aed;
-  --accent-text: #6d28d9;
-  --accent-glow: rgba(124, 58, 237, 0.35);
-  --pill-hover: rgba(124, 58, 237, 0.1);
-}
-
-:root[data-theme="sky"] {
-  --accent: #0369a1;
-  --accent-text: #075985;
-  --accent-glow: rgba(3, 105, 161, 0.35);
-  --pill-hover: rgba(3, 105, 161, 0.1);
-}
-
-:root[data-theme="indigo"] {
-  --accent: #4338ca;
-  --accent-text: #3730a3;
-  --accent-glow: rgba(67, 56, 202, 0.35);
-  --pill-hover: rgba(67, 56, 202, 0.1);
-}
-
-:root[data-theme="fuchsia"] {
-  --accent: #a21caf;
-  --accent-text: #86198f;
-  --accent-glow: rgba(162, 28, 175, 0.35);
-  --pill-hover: rgba(162, 28, 175, 0.1);
-}
-
-:root[data-theme="emerald"] {
-  --accent: #047857;
-  --accent-text: #065f46;
-  --accent-glow: rgba(4, 120, 87, 0.35);
-  --pill-hover: rgba(4, 120, 87, 0.1);
-}
-
-:root[data-theme="amber"] {
-  --accent: #9a5b00;
-  --accent-text: #7a4700;
-  --accent-glow: rgba(154, 91, 0, 0.35);
-  --pill-hover: rgba(154, 91, 0, 0.1);
-}
-
-:root[data-theme="slate"] {
-  --accent: #475569;
-  --accent-text: #334155;
-  --accent-glow: rgba(71, 85, 105, 0.35);
-  --pill-hover: rgba(71, 85, 105, 0.1);
 }
 
 :root[data-theme="orange"] {
@@ -230,6 +217,13 @@
 
   --term-bg: #0f0c09;
   --pill-hover: rgba(255, 157, 46, 0.08);
+
+  --rail-bg: #070605;
+  --rail-hover: #1a1510;
+  --rail-active: color-mix(in srgb, var(--accent) 16%, transparent);
+  --rail-icon-active: var(--accent);
+  --sidebar: #110e0b;
+  --card: #18140f;
 }
 
 * { box-sizing: border-box; }

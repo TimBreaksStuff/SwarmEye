@@ -1,6 +1,6 @@
 /* Checking for, downloading and installing a new SwarmEye.
  *
- * Two elements, one state: the top bar's pill is an at-a-glance indicator and
+ * Two elements, one state: the breadcrumb row's pill is an at-a-glance indicator and
  * does nothing but open the Options row, which is where the download and the
  * restart actually happen. A browser tab would lose the progress reporting.
  *
@@ -80,7 +80,7 @@ export function init(context) {
   });
 
   window.swarm.onUpdateError(({ error }) => {
-    toast('update failed: ' + error);
+    toast('update failed: ' + error, { error: true });
     if (!pending) return;
     statusEl.textContent = `v${pending.version} available`;
     actionBtn.textContent = 'Download';

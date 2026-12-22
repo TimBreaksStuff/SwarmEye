@@ -4,7 +4,7 @@
  * corner of the app and the pane title's dynamic prompt tip reuses the same
  * element, which is the whole point of having one.
  *
- * Loads at slot 3 straight after pane.css, where these rules used to sit, so
+ * Loads at slot 3 straight after the pane sheets, where these rules used to sit, so
  * the flat-popover override chrome-clean.css puts on .app-tooltip at slot 4
  * still lands after them. */
 /* shared floating tooltip look — used for both the static data-tip hints
@@ -16,11 +16,11 @@
   background: color-mix(in srgb, var(--surface) 78%, transparent);
   backdrop-filter: blur(18px);
   border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--border3));
-  border-radius: 10px;
+  border-radius: var(--r);
   padding: 8px 12px;
   max-width: 420px;
   font-family: var(--font-ui);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   line-height: 1.4;
   color: var(--text);
   box-shadow: 0 18px 50px -12px rgba(0, 0, 0, 0.7);

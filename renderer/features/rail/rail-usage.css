@@ -1,0 +1,111 @@
+/* ---- rail, part 4 of 7: the usage widget (mini bars) and the radial gauges.
+ * Consecutive with rail-controls.css before it and iconrail.css after it. ---- */
+
+/* ---------- usage widget (mini vertical bars in the rail) ---------- */
+
+#usage {
+  display: flex;
+  gap: 6px;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 8px 0;
+  flex: none;
+  cursor: pointer;
+  user-select: none;
+}
+.u-track {
+  display: block;
+  width: 6px;
+  height: 38px;
+  border-radius: 3px;
+  background: var(--border2);
+  position: relative;
+  overflow: hidden;
+}
+.u-fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  /* renderRow sets --u; the collapsed rail's bars fill upward, the expanded
+   * rail's flip the same value to a width (styles/chrome-clean.css) */
+  height: var(--u, 0%);
+  background: var(--accent);
+  box-shadow: 0 0 6px var(--accent-glow);
+  transition: height 0.4s ease;
+}
+#usage-7d .u-fill { background: var(--amber); box-shadow: 0 0 6px rgba(245, 181, 68, 0.5); }
+.u-fill.warn { background: var(--amber); box-shadow: 0 0 6px rgba(245, 181, 68, 0.5); }
+.u-fill.crit { background: var(--err); box-shadow: 0 0 6px rgba(255, 90, 90, 0.5); }
+
+/* ---------- usage gauges (radial dials shown in the expanded rail) ---------- */
+
+#usage-gauges {
+  display: none;
+  gap: 14px;
+  justify-content: space-around;
+  flex: none;
+  width: 100%;
+  padding: 14px;
+  background: color-mix(in srgb, var(--hover) 60%, transparent);
+  border: 1px solid var(--border2);
+  border-radius: var(--r-lg);
+  cursor: pointer;
+  user-select: none;
+}
+#leftbar.expanded #usage,
+#leftbar.hover-expanded #usage {
+  display: none;
+}
+#leftbar.expanded #usage-gauges,
+#leftbar.hover-expanded #usage-gauges {
+  display: flex;
+}
+.gauge-box { text-align: center; }
+.gauge {
+  position: relative;
+  width: 78px;
+  height: 78px;
+}
+.gauge svg {
+  display: block;
+  transform: rotate(-90deg);
+}
+.gauge-track { stroke: var(--border2); }
+.gauge-fill {
+  stroke: var(--accent);
+  filter: drop-shadow(0 0 6px var(--accent-glow));
+  transition: stroke-dashoffset 0.4s ease;
+}
+.gauge.gauge-amber .gauge-fill { stroke: var(--amber); filter: drop-shadow(0 0 6px rgba(245, 181, 68, 0.5)); }
+.gauge-fill.warn { stroke: var(--amber); filter: drop-shadow(0 0 6px rgba(245, 181, 68, 0.5)); }
+.gauge-fill.crit { stroke: var(--err); filter: drop-shadow(0 0 6px rgba(255, 90, 90, 0.5)); }
+.gauge-pct {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: calc(var(--fs-md) * var(--leftbar-text, 1));
+  font-weight: 700;
+  color: var(--text);
+}
+.gauge.gauge-amber .gauge-pct { color: var(--amber); }
+.gauge-label {
+  font-family: var(--font-mono);
+  font-size: calc(var(--fs-2xs) * var(--leftbar-text, 1));
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text2);
+  margin-top: 6px;
+}
+
+.gauge-sub {
+  font-family: var(--font-mono);
+  font-size: calc(var(--fs-2xs) * var(--leftbar-text, 1));
+  color: var(--muted);
+  margin-top: 2px;
+}
+

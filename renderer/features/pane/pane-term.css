@@ -1,0 +1,91 @@
+/* ---- pane, part 4 of 6: the per-pane search row, the terminal box and
+ * maximize mode. Consecutive with pane-header.css before it and
+ * pane-chips.css after it. ---- */
+
+/* per-pane search row */
+.pane-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  flex: none;
+}
+.pane-search input {
+  flex: 1;
+  min-width: 0;
+  box-sizing: border-box;
+  height: var(--ctl-h-xs);
+  font: var(--fs-sm) var(--font-ui);
+  color: var(--text);
+  background: var(--term-bg);
+  border: 1px solid var(--border2);
+  border-radius: var(--r);
+  padding: 0 10px;
+  outline: none;
+}
+.pane-search input:focus { border-color: var(--accent); }
+.pane-search button {
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--r);
+  width: var(--ctl-h-xs);
+  height: var(--ctl-h-xs);
+  cursor: pointer;
+  flex: none;
+  padding: 0;
+}
+.pane-search button svg { width: 16px; height: 16px; }
+.pane-search button:hover { color: var(--text); border-color: var(--border3); }
+
+.pane-term {
+  flex: 1;
+  min-height: 0;
+  /* translucent so the pane glass reads through — the xterm canvas itself
+   * is transparent (allowTransparency, see pane.js) and this supplies the
+   * theme tint for all nine themes from one place */
+  background: color-mix(in srgb, var(--term-bg) 45%, transparent);
+  background: var(--term-bg);
+}
+/* padding lives on .xterm (not .pane-term) so xterm-addon-fit — which reads
+ * padding off the terminal element itself — sizes rows to the visible area
+ * instead of overflowing past it and eating the bottom gap */
+.pane-term .xterm {
+  height: 100%;
+  padding: 6px 10px 14px;
+}
+
+/* the viewport scrollbar is redundant chrome — wheel/keys still scroll */
+.pane-term .xterm-viewport { scrollbar-width: none; }
+.pane-term .xterm-viewport::-webkit-scrollbar { display: none; }
+/* xterm measures its scrollbar gutter as viewport.offsetWidth minus
+ * .xterm-scroll-area's width, and falls back to a hardcoded 15px whenever
+ * that comes out to exactly 0 — which it always does once the scrollbar
+ * above is hidden. FitAddon then reserves that phantom 15px as unusable
+ * width, on top of the intended padding-right, on every pane. Forcing a
+ * 1px gap here keeps the measurement non-zero so the fallback never fires. */
+.pane-term .xterm-scroll-area { width: calc(100% - 1px); }
+
+/* visible cue while a pane is maximized */
+.pane.maximized .pane-btn.max {
+  color: var(--accent);
+  border-color: transparent;
+  box-shadow: none;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+/* maximize mode */
+#grid.max-mode > .grid-row,
+#grid.max-mode > .gutter { display: none; }
+#grid.max-mode { grid-template-columns: 1fr !important; grid-template-rows: 1fr !important; }
+#grid.max-mode > .pane.maximized { grid-area: 1 / 1 / 2 / 2; }
+/* on the free canvas the other panes are positioned children of the grid, not
+ * rows it can hide, so they go one by one and the maximized one fills it */
+#grid.free.max-mode > .pane:not(.maximized),
+#grid.free.max-mode > .pane-frame { display: none; }
+#grid.free.max-mode > .pane.maximized { position: absolute; inset: 0; }
+

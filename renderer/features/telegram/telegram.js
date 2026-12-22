@@ -11,7 +11,7 @@
  * /start and none after it, so the row's job between saving a token and that
  * message is to say what the user still has to do.
  *
- * It also owns the top bar's Telegram button (telegram.html), which is the
+ * It also owns the icon rail's Telegram button (telegram.html), which is the
  * same on/off as the row's switch: one render() draws both, so the two can
  * never disagree, and both are gone while no token is saved. */
 
@@ -21,7 +21,7 @@ import './remote.js'; // the chat's /new, wired on load like this file
 (() => {
   const $ = (id) => document.getElementById(id);
 
-  // the last status main gave us — what the top bar button toggles away from
+  // the last status main gave us — what the rail button toggles away from
   let cur = null;
 
   function render(st) {
@@ -50,7 +50,7 @@ import './remote.js'; // the chat's /new, wired on load like this file
     renderBtn(st);
   }
 
-  /* the top bar's copy of the switch: nothing to show while there is no bridge,
+  /* the rail's copy of the switch: nothing to show while there is no bridge,
    * struck through while it is paused */
   function renderBtn(st) {
     const b = $('tg-btn');

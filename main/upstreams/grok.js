@@ -1,0 +1,353 @@
+/* The xAI Grok Build CLI as a harness: an agent billed to the user's
+ * SuperGrok / X Premium+ subscription rather than to any API key. Model values
+ * are 'grok:<slug>' ('grok:grok-4.6'), decoded by slugOf().
+ *
+ * Nothing is bought here: `grok login` has already put an x.ai session in
+ * ~/.grok/auth.json, and every launch inherits it. So there is no key to
+ * store, validate or hand over, and what there is instead is a login to
+ * *check*.
+ *
+ * Checking it is where Grok differs from Codex. Codex answers `codex login
+ * status` with an exit code; Grok has no status command at all. What it has is
+ * `grok agent stdio`, its ACP mode — the JSON-RPC pipe an IDE integration
+ * speaks — and three extension methods on it answer everything at once:
+ * whether this login is authenticated and on which tier, the catalog *with*
+ * each model's context window, and the account's current usage period. See
+ * acpProbe() below. `grok models` is still asked: a CLI whose ACP catalog is
+ * a subset (the old two grok defaults) still has its full printed list
+ * merged in, and a CLI too old to answer the extension methods falls back to
+ * that list alone. It names no context window.
+ *
+ * The launch, the catalog store and the opencode/pi spellings
+ * ('grok-opencode:', 'grok-pi:') are main/upstreams/cliharness.js's; this file adds the
+ * login check, the catalog fetch and the rail's usage section. */
+const config = require('../config');
+const { exec, spawnShell } = require('../platform');
+const { cliHarness, sh, ID_RE } = require('./cliharness');
+
+const installed = () => h.installed();
+
+/* `grok models` — the one call that answers both questions. Signed out it
+ * still exits 0 and still prints a list (the models a signed-out CLI would
+ * offer), with "You are not authenticated." above it; that sentence is the
+ * only signal there is, so it is the one this reads.
+ *
+ * Cached for a minute: the Options row and every launch gate ask, and it is a
+ * process spawn — on Windows a wsl.exe one. */
+let probeCache = { at: 0, out: null };
+async function probe() {
+  if (Date.now() - probeCache.at < 60000) return probeCache.out;
+  const out = installed() ? await exec(sh('grok models'), 30000) : null;
+  probeCache = { at: Date.now(), out };
+  return out;
+}
+
+const AUTHED_RE = /you are not authenticated/i;
+
+/* ---------------------------------------------------------- the ACP probe
+ * `grok agent --no-leader stdio` is the CLI's own integration surface: JSON-RPC
+ * on a pipe. After the ACP `initialize` handshake it answers three x.ai
+ * extension methods, and those three are everything SwarmEye needs to know
+ * about a login:
+ *
+ *   _x.ai/models/list             the catalog this account may run, each model
+ *                                 carrying `_meta.totalContextTokens` — the
+ *                                 window the pane's context meter scales against
+ *   _x.ai/auth/check_subscription `authenticated` plus the tier name
+ *   _x.ai/billing                 the current usage period (weekly on a
+ *                                 subscription) with its start and end, the
+ *                                 on-demand cap and the prepaid balance
+ *
+ * `--no-leader` keeps it a private process: the shared leader the TUI talks to
+ * is never started, joined or disturbed by a status check. Nothing here creates
+ * a session or sends a prompt, so no turn is billed.
+ *
+ * Resolves null when the CLI is missing, when the handshake fails, or when the
+ * whole exchange outruns its timeout — every caller treats that as "could not
+ * tell" and falls back to the printed list. A method that answers with a
+ * JSON-RPC error resolves as null *for that method alone*: an older CLI can
+ * know models and not billing. */
+const ACP_METHODS = {
+  models: '_x.ai/models/list',
+  auth: '_x.ai/auth/check_subscription',
+  billing: '_x.ai/billing',
+};
+// the models list is ~10KB and the rest are small; anything past this is not a
+// reply this understands, and buffering it would be the only way to be hurt
+const ACP_MAX_BYTES = 4 * 1024 * 1024;
+
+function acpProbe(timeout = 20000) {
+  return new Promise((resolve) => {
+    let child;
+    try { child = spawnShell('grok agent --no-leader stdio'); } catch { resolve(null); return; }
+
+    const ids = Object.keys(ACP_METHODS); // request id = index + 2; 1 is initialize
+    const got = {};
+    let buf = '';
+    let settled = false;
+    const done = (val) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try { child.kill(); } catch { /* already gone */ }
+      resolve(val);
+    };
+    const timer = setTimeout(() => done(Object.keys(got).length ? got : null), timeout);
+    const write = (msg) => {
+      try { child.stdin.write(JSON.stringify(msg) + '\n'); } catch { done(null); }
+    };
+
+    child.on('error', () => done(null));
+    // a CLI that exits before reading its input turns the next write into an
+    // EPIPE, which arrives here as an event, not in write()'s try
+    child.stdin.on('error', () => done(null));
+    // the CLI exiting on its own (not installed, refused to start) is an answer
+    child.on('exit', () => done(Object.keys(got).length ? got : null));
+    child.stdout.on('data', (chunk) => {
+      buf += chunk;
+      if (buf.length > ACP_MAX_BYTES) { done(null); return; }
+      let nl;
+      while ((nl = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, nl);
+        buf = buf.slice(nl + 1);
+        let msg;
+        // the stream also carries notifications (announcements, MCP state) and
+        // whatever the shell's own rc files printed — neither parses as ours
+        try { msg = JSON.parse(line); } catch { continue; }
+        if (!msg || typeof msg !== 'object') continue;
+        if (msg.id === 1) {
+          if (msg.error) { done(null); return; }
+          ids.forEach((name, i) => write({ jsonrpc: '2.0', id: i + 2, method: ACP_METHODS[name], params: {} }));
+          continue;
+        }
+        const name = ids[msg.id - 2];
+        if (!name || name in got) continue;
+        got[name] = msg.result || null;
+        if (Object.keys(got).length === ids.length) done(got);
+      }
+    });
+    // stderr is the CLI's own logging; reading and dropping it keeps the pipe
+    // from filling and stalling the child
+    child.stderr.on('data', () => {});
+
+    write({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: {
+        protocolVersion: 1,
+        clientCapabilities: {},
+        clientInfo: { name: 'swarmeye', version: '1' },
+      },
+    });
+  });
+}
+
+/* Cached for a minute, like probe(): the Options row, every launch gate and
+ * the rail's usage section all ask, and each miss is a process spawn. */
+let acpCache = { at: 0, out: null };
+async function acp() {
+  if (Date.now() - acpCache.at < 60000) return acpCache.out;
+  const out = installed() ? await acpProbe() : null;
+  acpCache = { at: Date.now(), out };
+  return out;
+}
+
+async function loggedIn() {
+  const rpc = await acp();
+  if (rpc && rpc.auth) return rpc.auth.authenticated === true;
+  const out = await probe();
+  return typeof out === 'string' && !AUTHED_RE.test(out);
+}
+
+/* The catalog as ACP hands it over. `_meta.totalContextTokens` is the whole
+ * point of asking this way — 256k / 500k on grok-4.7, where the printed list
+ * gives nothing and the meter has to guess. Labels are the CLI's display
+ * names ('Grok 4.7'), narrowed to the charset the rest of the app already
+ * draws; only the id ever reaches a shell command, and ID_RE guards that. */
+function parseAcpModels(state) {
+  const models = [];
+  // _x.ai/models/list wraps its payload in one more `result` than the two
+  // other methods do; initialize hands the same object over bare
+  const list = (state && state.result) || state;
+  for (const m of (list && list.availableModels) || []) {
+    const id = m && m.modelId;
+    if (typeof id !== 'string' || !ID_RE.test(id)) continue;
+    if (models.some((x) => x.id === id)) continue;
+    const meta = (m && m._meta) || {};
+    const ctx = Number(meta.totalContextTokens);
+    const name = typeof m.name === 'string' ? m.name.replace(/[^\x20-\x7e]/g, '').trim() : '';
+    models.push({ id, label: name || id, ctx: ctx > 0 ? Math.round(ctx) : 0, in: 0, out: 0, cr: 0, cw: 0 });
+  }
+  return models;
+}
+
+/* The list `grok models` prints, one model per line:
+ *
+ *   Available models:
+ *     * grok-4.5 (default)
+ *     - grok-4.7
+ *     - grok-4.6
+ *
+ * A cursor.com (or other non-xAI) login prints the whole CLI catalog here,
+ * not only the two public grok defaults. The star marks the default and
+ * carries no other meaning. Nothing in that output names a context window,
+ * so ctx stays 0 — the honest reading rather than an invented ceiling. */
+function parseModels(out) {
+  const models = [];
+  for (const raw of String(out || '').split('\n')) {
+    const m = /^\s*[*-]\s+([A-Za-z0-9._-]+)(\s+\(default\))?\s*$/.exec(raw);
+    if (!m || !ID_RE.test(m[1])) continue;
+    if (models.some((x) => x.id === m[1])) continue;
+    models.push({ id: m[1], label: m[1], ctx: 0, in: 0, out: 0, cr: 0, cw: 0 });
+  }
+  return models;
+}
+
+/* ACP first (windows + display names), then every id `grok models` printed
+ * that ACP did not mention. A login whose ACP catalog is the old two grok
+ * defaults still offers grok-4.7 and the rest of the CLI list. ACP wins on
+ * a shared id, so the meter keeps the window when both answered. */
+function overlayCatalog(acpModels, printedModels) {
+  const byId = new Map();
+  for (const m of printedModels) byId.set(m.id, m);
+  for (const m of acpModels) byId.set(m.id, m);
+  return [...byId.values()];
+}
+
+async function fetchModels() {
+  if (!installed()) throw new Error('the grok CLI is not on PATH in the agent shell');
+  acpCache = { at: 0, out: null }; // Connect always asks afresh
+  probeCache = { at: 0, out: null };
+  const rpc = await acp();
+  // an x.ai "not authenticated" must not save the two public defaults; a
+  // cursor.com login can fail that method and still print a real catalog
+  const signedOut = rpc && rpc.auth && rpc.auth.authenticated === false;
+  const acpModels = (!signedOut && rpc) ? parseAcpModels(rpc.models) : [];
+  const out = await probe();
+  const printed = (out && !AUTHED_RE.test(out)) ? parseModels(out) : [];
+  if (signedOut && !printed.length) {
+    throw new Error('not signed in — run `grok login` in a terminal, then Connect');
+  }
+  if (out === null && !acpModels.length) throw new Error('grok models failed — is the grok CLI installed?');
+  const models = overlayCatalog(acpModels, printed);
+  if (!models.length) {
+    if (out && AUTHED_RE.test(out)) throw new Error('not signed in — run `grok login` in a terminal, then Connect');
+    throw new Error('grok printed a model list this version cannot read');
+  }
+  models.sort((a, b) => a.id.localeCompare(b.id));
+  return models;
+}
+
+function clearCatalog() {
+  config.saveGrokCatalog(null);
+  acpCache = { at: 0, out: null };
+  probeCache = { at: 0, out: null };
+  usageCache = { at: 0, out: null };
+}
+
+/* ------------------------------------------------------- the usage section
+ * What the rail draws under "Grok". Two halves, and they come from opposite
+ * places for a reason:
+ *
+ * - the *period* is the account's, and only x.ai knows it: `_x.ai/billing`
+ *   gives the window (weekly on a SuperGrok subscription) with its start and
+ *   end, the on-demand cap and the prepaid balance.
+ * - the *spend* is not on that response. x.ai reports no allowance figure for
+ *   a consumer subscription — no percentage used, no included limit, which is
+ *   why this section carries no bar the way the Anthropic one does. What can
+ *   be counted honestly is what the CLI itself wrote down: every session keeps
+ *   a usage.json, every turn in it carries costUsdTicks, and those are Grok's
+ *   own numbers, not an estimate of ours.
+ *
+ * So the figure is what this machine's grok sessions spent inside the current
+ * period — SwarmEye's agents and any bare `grok` run alike, but nothing from
+ * another device. renderGrokUsage's tooltip says exactly that. */
+const TICKS_PER_USD = 1e10; // documented: `grok usage` prints ticks, 10^10 per USD
+
+/* Every usage.json touched since the window opened, in one shell round trip.
+ * Windows reaches ~/.grok through WSL, so this cannot be an fs walk; and every
+ * exec there is a wsl.exe spawn, so it is one find and one `sh -c` for the
+ * whole set rather than a spawn per file. Each file is prefixed with a record
+ * separator, which is the one byte JSON can never contain. */
+async function readTurns(sinceMs) {
+  const days = Math.max(1, Math.ceil((Date.now() - sinceMs) / 86400000) + 1);
+  const cmd = 'find "$HOME/.grok/sessions" -name usage.json -mtime -' + days
+    + ' -exec sh -c \'for f; do printf "\\036"; cat "$f"; done\' sh {} + 2>/dev/null';
+  const out = await exec(cmd, 30000, { maxBuffer: 32 * 1024 * 1024 });
+  if (out === null) return [];
+  const turns = [];
+  for (const blob of out.split('\x1e')) {
+    if (!blob.trim()) continue;
+    let doc;
+    try { doc = JSON.parse(blob); } catch { continue; } // a file mid-write
+    for (const t of (doc && doc.turns) || []) {
+      const at = Date.parse((t && t.endedAt) || '');
+      const ticks = Number(t && t.costUsdTicks);
+      if (!at || !(ticks > 0)) continue;
+      turns.push({ at, usd: ticks / TICKS_PER_USD });
+    }
+  }
+  return turns;
+}
+
+let usageCache = { at: 0, out: null };
+
+async function usage() {
+  if (Date.now() - usageCache.at < 60000) return usageCache.out;
+  const cat = config.loadGrokCatalog();
+  if (!cat) { usageCache = { at: Date.now(), out: null }; return null; }
+
+  const rpc = await acp();
+  const bill = (rpc && rpc.billing) || null;
+  const cfg = (bill && bill.config) || {};
+  const period = cfg.currentPeriod || {};
+  // 'USAGE_PERIOD_TYPE_WEEKLY' -> 'Week': the row's label is the period x.ai
+  // says this account is on, not a guess about which one that is
+  const type = /MONTHLY/.test(String(period.type || '')) ? 'Month'
+    : (/WEEKLY/.test(String(period.type || '')) ? 'Week' : '');
+  const start = Date.parse(period.start || cfg.billingPeriodStart || '') || 0;
+  const end = Date.parse(period.end || cfg.billingPeriodEnd || '') || 0;
+  const midnight = new Date();
+  midnight.setHours(0, 0, 0, 0);
+  const since = Math.min(start || midnight.getTime(), midnight.getTime());
+  const turns = await readTurns(since);
+  const sum = (from) => turns.reduce((n, t) => (t.at >= from ? n + t.usd : n), 0);
+  // an amount x.ai reports as { val }; 0 is a real figure there, so the bar is
+  // drawn only when there is a cap to draw it against
+  const amount = (v) => (v && typeof v.val === 'number' ? v.val : null);
+
+  const out = {
+    tier: (bill && typeof bill.subscription_tier === 'string' ? bill.subscription_tier : '')
+      || ((rpc && rpc.auth && rpc.auth.meta && rpc.auth.meta.subscription_tier) || ''),
+    periodLabel: type,
+    periodStart: start || null,
+    resetsAt: end || null,
+    periodSpend: start ? sum(start) : null,
+    todaySpend: sum(midnight.getTime()),
+    onDemandUsed: amount(cfg.onDemandUsed),
+    onDemandCap: amount(cfg.onDemandCap),
+    prepaid: amount(cfg.prepaidBalance),
+  };
+  usageCache = { at: Date.now(), out };
+  return out;
+}
+
+const h = cliHarness({
+  id: 'grok',
+  store: [config.loadGrokCatalog, config.saveGrokCatalog],
+  system: true,
+  // its session ids are UUIDv7
+  resumeRe: /^[A-Za-z0-9-]{1,64}$/,
+  // opencode names the model `xai/<slug>`, pi takes `--provider xai`
+  sub: { opencode: 'xai', pi: 'xai' },
+  fetchModels,
+});
+h.loggedIn = loggedIn;
+h.clearCatalog = clearCatalog;
+h.usage = usage;
+h.parseModels = parseModels;
+h.parseAcpModels = parseAcpModels;
+h.overlayCatalog = overlayCatalog;
+
+module.exports = h;

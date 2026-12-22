@@ -43,7 +43,7 @@ function shellArgv(cmd) {
  * Never rejects — every caller treats "couldn't tell" the same as "no".
  *
  * `maxBuffer` raises execFile's 1MB stdout cap; a command that outruns it
- * fails outright, which is why the transcript reader (hooks.js) has to ask
+ * fails outright, which is why the transcript reader (hooks/transcript.js) has to ask
  * for more — session transcripts run to several megabytes. */
 function exec(cmd, timeout = 20000, opts = {}) {
   const [file, args] = shellArgv(cmd);
@@ -121,9 +121,14 @@ function installUpdate(downloadedPath) {
   if (IS_WIN) {
     const target = process.env.PORTABLE_EXECUTABLE_FILE;
     if (!target) return { ok: false, error: 'not running as a portable build' };
+    // copied beside the target and renamed over it, so a full disk or a
+    // crash mid-copy leaves the old build whole instead of half a new one
+    const staged = target + '.update';
     try {
-      fs.copyFileSync(downloadedPath, target);
+      fs.copyFileSync(downloadedPath, staged);
+      fs.renameSync(staged, target);
     } catch (err) {
+      try { fs.rmSync(staged, { force: true }); } catch { /* nothing staged */ }
       return { ok: false, error: String(err.message || err) };
     }
     spawn(target, [], { detached: true, stdio: 'ignore' }).unref();
@@ -144,8 +149,10 @@ function installUpdate(downloadedPath) {
     const script = [
       '#!/bin/bash',
       'while kill -0 "$1" 2>/dev/null; do sleep 0.3; done',
-      'rm -rf "$2"',
-      'mv "$3" "$2"',
+      // the old bundle is set aside, not deleted, until the new one is in
+      // place — a failed move puts it back instead of leaving no app at all
+      'rm -rf "$2.old"',
+      'if mv "$2" "$2.old" && mv "$3" "$2"; then rm -rf "$2.old"; else [ -e "$2" ] || mv "$2.old" "$2"; fi',
       'open "$2"',
     ].join('\n');
     const scriptPath = downloadedPath + '-relaunch.sh';

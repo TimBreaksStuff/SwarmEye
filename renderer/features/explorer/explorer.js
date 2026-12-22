@@ -27,8 +27,26 @@ export const Explorer = (() => {
   const askBtns = $('explorer-ask-btns');
   const textEl = $('explorer-text');
   const fileMsgEl = $('explorer-file-msg');
+  const titleEl = $('explorer-title');
+  const filterEl = $('explorer-filter-input');
+  const countEl = $('explorer-count');
+  const selEl = $('explorer-sel');
 
   const MIN_WIDTH = 280;
+
+  const CHEVRON = '<svg class="ex-cv" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" '
+    + 'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
+  const FOLDER = '<svg class="ex-icon" viewBox="0 0 24 24" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">'
+    + '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
+  const FILE = '<svg class="ex-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" '
+    + 'stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/>'
+    + '<path d="M14 3v5h5"/></svg>';
+  // extension -> [tag, tint]; any other extension shows itself, untinted
+  const TYPES = {
+    md: ['MD', 'blue'], ts: ['TS', 'blue'], json: ['JSON', 'orange'],
+    js: ['JS', 'yellow'], mjs: ['JS', 'yellow'], cjs: ['JS', 'yellow'],
+    todo: ['TODO', 'violet'], command: ['SH', ''],
+  };
 
   let workspaceId = null;
   const listing = new Map(); // folder rel ('' = root) -> files:list result
@@ -37,6 +55,8 @@ export const Explorer = (() => {
   let doc = null; // the open file: { wsId, rel, mtimeMs, saved, crlf, tab }
   let shown = null; // { wsId, rel } of what the editor area shows, readable or not
   let creating = null; // 'file' | 'dir' while the name box is up
+  let filter = ''; // lower-cased "Filter files…" text
+  let getWorkspaceName = () => '';
 
   const join = (dir, name) => (dir ? dir + '/' + name : name);
   const parentOf = (rel) => (rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '');
@@ -61,42 +81,100 @@ export const Explorer = (() => {
     render();
   }
 
-  function row(depth, cls, text) {
-    const r = elt('div', 'ex-row ' + cls);
-    r.style.paddingLeft = 8 + depth * 12 + 'px';
-    r.append(elt('span', 'ex-caret'), elt('span', 'ex-name', text));
+  function fileType(name) {
+    const lower = name.toLowerCase();
+    if (lower.startsWith('.git')) return ['GIT', ''];
+    const dot = lower.lastIndexOf('.');
+    const ext = dot > 0 ? lower.slice(dot + 1) : '';
+    return TYPES[ext] || [ext.length <= 4 ? ext.toUpperCase() : '', ''];
+  }
+
+  const indent = (node, depth) => { node.style.paddingLeft = 10 + depth * 16 + 'px'; };
+
+  function note(depth, text, err) {
+    const r = elt('div', 'ex-row ex-note' + (err ? ' ex-err' : ''));
+    indent(r, depth);
+    r.append(elt('span', 'ex-cv'), elt('span', 'ex-name', text));
     return r;
   }
 
-  function renderDir(rel, depth, out) {
+  function entryRow(depth, e, child, open) {
+    const node = elt('button', 'ex-row ' + (e.dir ? 'ex-dir' : 'ex-file'));
+    indent(node, depth);
+    node.type = 'button';
+    node.dataset.rel = child;
+    node.dataset.dir = e.dir ? '1' : '';
+    node.setAttribute('role', 'treeitem');
+    const sel = selected?.rel === child;
+    node.classList.toggle('sel', sel);
+    node.setAttribute('aria-selected', String(sel));
+    node.classList.toggle('current', !!shown && shown.wsId === workspaceId && shown.rel === child);
+    if (e.dir) {
+      node.setAttribute('aria-expanded', String(open));
+      node.innerHTML = CHEVRON + FOLDER;
+      node.append(elt('span', 'ex-name', e.name));
+    } else {
+      const [tag, tint] = fileType(e.name);
+      node.innerHTML = '<span class="ex-cv"></span>' + FILE;
+      if (tint) node.dataset.tint = tint;
+      node.append(elt('span', 'ex-name', e.name), elt('span', 'ex-tag', tag));
+    }
+    return node;
+  }
+
+  /* A filter only sees folders already loaded (open ones): an entry shows if
+   * its name matches or something open below it does. A folder whose own name
+   * matches shows everything open under it. */
+  function hit(rel, e) {
+    if (e.name.toLowerCase().includes(filter)) return true;
+    const child = join(rel, e.name);
+    const r = e.dir && expanded.has(child) && listing.get(child);
+    return !!(r && r.ok && r.entries.some((c) => hit(child, c)));
+  }
+
+  function renderDir(rel, depth, out, all) {
     const r = listing.get(rel);
-    if (!r) { out.push(row(depth, 'ex-note', 'loading…')); return; }
-    if (!r.ok) { out.push(row(depth, 'ex-note ex-err', r.reason)); return; }
-    if (!r.entries.length && rel) out.push(row(depth, 'ex-note', 'empty'));
+    if (!r) { out.push(note(depth, 'loading…')); return; }
+    if (!r.ok) { out.push(note(depth, r.reason, true)); return; }
+    if (!r.entries.length && rel) out.push(note(depth, 'empty'));
+    let group = null;
     for (const e of r.entries) {
+      if (!all && !hit(rel, e)) continue;
+      // the top level reads as two groups, folders first (main sorts them so)
+      if (!rel && group !== e.dir) {
+        group = e.dir;
+        out.push(elt('div', 'ex-grp', e.dir ? 'Folders' : 'Files'));
+      }
       const child = join(rel, e.name);
       const open = e.dir && expanded.has(child);
-      const node = row(depth, e.dir ? 'ex-dir' : 'ex-file', e.name);
-      node.dataset.rel = child;
-      node.dataset.dir = e.dir ? '1' : '';
-      node.setAttribute('role', 'treeitem');
-      if (e.dir) node.firstChild.textContent = open ? '▾' : '▸';
-      node.classList.toggle('sel', selected?.rel === child);
-      node.classList.toggle('current', !!shown && shown.wsId === workspaceId && shown.rel === child);
-      out.push(node);
-      if (open) renderDir(child, depth + 1, out);
+      out.push(entryRow(depth, e, child, open));
+      if (open) renderDir(child, depth + 1, out, all || e.name.toLowerCase().includes(filter));
     }
   }
 
+  function renderFoot() {
+    const r = listing.get('');
+    const n = (k, one) => k + ' ' + one + (k === 1 ? '' : 's');
+    if (r?.ok) {
+      const dirs = r.entries.filter((e) => e.dir).length;
+      countEl.textContent = n(dirs, 'folder') + ' · ' + n(r.entries.length - dirs, 'file');
+    } else countEl.textContent = '';
+    selEl.textContent = selected ? selected.rel.slice(selected.rel.lastIndexOf('/') + 1) : '';
+  }
+
   function render() {
+    titleEl.textContent = workspaceId ? getWorkspaceName(workspaceId) || '' : '';
     if (!workspaceId) {
       treeEl.replaceChildren();
+      renderFoot();
       setMsg(msgEl, 'open a workspace first');
       return;
     }
     const out = [];
-    renderDir('', 0, out);
+    renderDir('', 0, out, !filter);
+    if (filter && !out.length) out.push(note(0, 'no match in the open folders'));
     treeEl.replaceChildren(...out);
+    renderFoot();
     setMsg(msgEl, listing.get('')?.warning || '');
   }
 
@@ -253,6 +331,7 @@ export const Explorer = (() => {
   function toggle(show) {
     el.hidden = !show;
     btnEl.classList.toggle('active', show);
+    btnEl.setAttribute('aria-pressed', String(show));
     if (show) refresh(); // agents add files while it is closed
   }
 
@@ -272,8 +351,9 @@ export const Explorer = (() => {
     if (!el.hidden) refresh();
   }
 
-  function init({ getWorkspaceId }) {
+  function init({ getWorkspaceId, getWorkspaceName: nameOf }) {
     workspaceId = getWorkspaceId();
+    getWorkspaceName = nameOf;
     Icons.set($('explorer-new-file'), 'file-plus');
     Icons.set($('explorer-new-dir'), 'folder-plus');
     Icons.set($('explorer-refresh'), 'refresh');
@@ -299,6 +379,15 @@ export const Explorer = (() => {
       } else if (!(shown && shown.wsId === workspaceId && shown.rel === rel)) {
         guard(() => load(rel));
       }
+    });
+
+    filterEl.addEventListener('input', () => {
+      filter = filterEl.value.trim().toLowerCase();
+      render();
+    });
+    filterEl.addEventListener('keydown', (e) => {
+      e.stopPropagation(); // typing a filter must not cycle agents
+      if (e.key === 'Escape' && filterEl.value) { filterEl.value = ''; filter = ''; render(); }
     });
 
     newForm.addEventListener('submit', (e) => { e.preventDefault(); submitCreate(); });

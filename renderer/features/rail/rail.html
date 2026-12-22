@@ -1,24 +1,73 @@
-<!-- The rail's Grok section — the third provider block, under Anthropic and
-     OpenRouter. Hidden until a Grok catalog exists (Options → Connect), the
-     way the OpenRouter block waits for a key.
+<!-- renderer/features/rail/rail.html — the chrome around the grid: the dark
+     icon rail at the window's left edge, the sidebar's top row, and the
+     breadcrumb row over the main area. Three templates because they mount in
+     three places of the shell. Styled in iconrail.css and the leftbar sheets;
+     the buttons keep the ids every owning area looks them up by. -->
+<template data-mount="iconrail">
+  <aside id="iconrail">
+    <!-- the app icon's mark (build/icon.svg), minus its plate: a filled
+         hexagon with the pulse knocked out of it. The viewBox is the
+         hexagon's own bounding box so the mark fills its box. -->
+    <div id="logo">
+      <svg class="logo-icon" viewBox="18 13 64 74" aria-hidden="true">
+        <polygon points="50,13 82,31.5 82,68.5 50,87 18,68.5 18,31.5" fill="var(--accent)"></polygon>
+        <polyline points="26,50 34,50 40,50 45,35 52,66 58,42 63,56 67,50 74,50" fill="none" stroke="var(--on-accent)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"></polyline>
+      </svg>
+    </div>
+    <!-- collapse/expand the left menu; the same state the "Small left menu"
+         checkbox in Options writes (settings.js owns it) -->
+    <button id="leftbar-toggle" aria-label="Toggle left menu" data-tip="Collapse or expand the left menu">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M9.5 4.5v15"/><path class="lt-fill" d="M9.5 4.5H5.5A2.5 2.5 0 0 0 3 7v10a2.5 2.5 0 0 0 2.5 2.5H9.5Z" fill="currentColor" stroke="none"/></svg>
+    </button>
+    <div id="iconrail-actions">
+      <button id="preview-btn" aria-pressed="false" aria-label="Preview" data-tip="Preview — open a local dev server beside the grid">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="5" rx="2" fill="currentColor" opacity=".38" stroke="none"/><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18"/><circle cx="6.5" cy="6.5" r=".6" fill="currentColor"/><circle cx="9" cy="6.5" r=".6" fill="currentColor"/></svg>
+      </button>
+      <button id="explorer-btn" aria-pressed="false" aria-label="Files" data-tip="Files — browse and edit the workspace's files">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18l2.3-6.2A2 2 0 0 1 7.2 10.5H21l-2.4 6.6a2 2 0 0 1-1.9 1.4H4.4A1.4 1.4 0 0 1 3 18z" fill="currentColor" opacity=".34" stroke="none"/><path d="M3 18V7a2 2 0 0 1 2-2h3.6a2 2 0 0 1 1.4.6L11.5 7H18a2 2 0 0 1 2 2v1.5"/><path d="M3 18l2.3-6.2A2 2 0 0 1 7.2 10.5H21l-2.4 6.6a2 2 0 0 1-1.9 1.4H4.4A1.4 1.4 0 0 1 3 18z"/></svg>
+      </button>
+      <button id="skills-btn" aria-pressed="false" aria-label="Skills" data-tip="Skills — install and manage agent skills">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5-8 4.5-8-4.5z" fill="currentColor" opacity=".38" stroke="none"/><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg>
+      </button>
+      <button id="notif-btn" aria-label="Notifications" data-tip="Notifications — what your agents did"><svg class="ic-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0v3.5l1.8 3.5H4.2L6 12.5z" fill="currentColor" opacity=".32" stroke="none"/><path d="M6 9a6 6 0 0 1 12 0v3.5l1.8 3.5H4.2L6 12.5z"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/></svg><svg class="ic-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0v3.5l1.8 3.5H4.2L6 12.5z" fill="currentColor" opacity=".32" stroke="none"/><path d="M8.7 3.9A6 6 0 0 1 18 9v3.5l1.8 3.5H9"/><path d="M6.1 7.3A6 6 0 0 0 6 9v3.5L4.2 16H14"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/><path d="M3 3l18 18"/></svg><span id="notif-n" hidden></span></button>
+      <!-- the Telegram bridge's on/off, under the bell it mirrors; it stays
+           hidden until a bot token is saved (features/telegram/) -->
+      <div data-fragment="tg-btn"></div>
+      <!-- Native Apple style only (settings.js unhides it): Auto / Light / Dark.
+           Auto is what the option does on its own — follow System Settings —
+           and the other two override it. One icon shows at a time, picked by
+           data-appearance in iconrail.css. -->
+      <button id="appearance-btn" hidden data-appearance="system" aria-label="Appearance">
+        <svg class="ap-ic ap-auto" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16Z" fill="currentColor" stroke="none"/></svg>
+        <svg class="ap-ic ap-light" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M4.2 4.2l1.6 1.6M18.2 18.2l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.2 19.8l1.6-1.6M18.2 5.8l1.6-1.6"/></svg>
+        <svg class="ap-ic ap-dark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.2A8.5 8.5 0 0 1 9.8 4a8.5 8.5 0 1 0 10.2 10.2Z"/></svg>
+      </button>
+    </div>
+    <!-- pinned to the rail's foot -->
+    <button id="kbd-help" aria-pressed="false" data-tip="Options" aria-label="Options">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="15" cy="6" r="2" fill="currentColor" opacity=".5" stroke="none"/><circle cx="9" cy="12" r="2" fill="currentColor" opacity=".5" stroke="none"/><circle cx="17" cy="18" r="2" fill="currentColor" opacity=".5" stroke="none"/><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg>
+    </button>
+  </aside>
+</template>
 
-     It carries no percentage bar on purpose: x.ai reports no allowance figure
-     for a subscription, so there is nothing to fill one with. What it shows is
-     the usage period x.ai does report, the spend Grok itself recorded inside
-     it, and — only for an account that has one — the on-demand cap, which is
-     the one number here a bar can honestly be drawn against. -->
-<template data-mount="rail-usage-grok">
-  <div class="u-title" id="grok-usage-title" hidden><span>Grok</span></div>
-  <div id="usage-grok" hidden>
-    <div class="u-row" id="u-grok-period">
-      <div class="u-head"><span class="u-label" id="usage-grok-period-label">Period</span><span class="u-pct" id="usage-grok-period-pct"></span><span class="u-in" id="usage-grok-period-in"></span></div>
-    </div>
-    <div class="u-row" id="u-grok-today">
-      <div class="u-head"><span class="u-label">Today</span><span class="u-in" id="usage-grok-today-in"></span></div>
-    </div>
-    <div class="u-row" id="u-grok-ondemand" hidden>
-      <div class="u-head"><span class="u-label">On-demand</span><span class="u-pct" id="usage-grok-ondemand-pct"></span><span class="u-in" id="usage-grok-ondemand-in"></span></div>
-      <span class="u-track" id="usage-grok-ondemand"><span class="u-fill"></span></span>
-    </div>
+<!-- the sidebar's top row: the agent search and the primary action -->
+<template data-mount="leftbar-head">
+  <div id="leftbar-head">
+    <div data-fragment="search"></div>
+    <button id="add-agent" aria-label="New agent" data-tip="Start a plain agent or a role preset in the selected workspace"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+  </div>
+</template>
+
+<!-- the main area's head: where a + Agent lands, and the transient chips
+     the top bar used to carry -->
+<template data-mount="crumbs">
+  <div id="crumbs">
+    <nav id="crumbs-path" aria-label="Breadcrumb" hidden>
+      <span>Workspaces</span><span aria-hidden="true">/</span><span class="crumb-current" aria-current="page"></span><span class="crumb-view" aria-hidden="true">/</span><span class="crumb-view crumb-view-name"></span>
+    </nav>
+    <div class="spacer"></div>
+    <span id="health-banner" class="crumb-chip chip-err" hidden>⚠ WSL unreachable</span>
+    <button id="reattach-all" class="crumb-chip chip-amber" hidden data-tip="Reconnect all detached agents">⟳ Reattach all</button>
+    <button id="update-pill" class="crumb-chip chip-accent" hidden></button>
   </div>
 </template>

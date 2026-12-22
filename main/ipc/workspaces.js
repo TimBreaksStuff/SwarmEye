@@ -1,6 +1,6 @@
 /* IPC: workspaces — adding, removing, renaming, reordering and selecting them,
- * plus everything addressed by a workspace id: its files, its areas, its task
- * categories, its git chip and its preview server.
+ * plus everything addressed by a workspace id: its files, its areas, its git
+ * chip and its preview server.
  *
  * Every handler resolves the path server-side from the id, so the renderer
  * never names a path and there is nothing to escape out of. */
@@ -11,6 +11,7 @@ const template = require('../template');
 const agentScope = require('../scope');
 const attach = require('../attach');
 const preview = require('../preview');
+const wscolors = require('../wscolors');
 const path = require('path');
 const { listBranches, checkoutBranch } = require('../git');
 
@@ -34,8 +35,7 @@ module.exports = function register(deps) {
     if (existing) return { workspace: existing, workspaces: cfg.workspaces, template: templateResult };
     /* Adding a folder that was removed earlier brings the old workspace back
      * rather than minting a second one for the same path: its id is what the
-     * tasks and sessions are filed under, so a new id would orphan all of
-     * them and leave the archived entry behind forever. */
+     * sessions are filed under, so a new id would orphan all of them and leave the archived entry behind forever. */
     const archived = (cfg.archivedWorkspaces || []).find((w) => w.path === p);
     if (archived) {
       cfg.archivedWorkspaces = cfg.archivedWorkspaces.filter((w) => w.id !== archived.id);
@@ -49,7 +49,7 @@ module.exports = function register(deps) {
       id: 'ws_' + Math.random().toString(36).slice(2, 8),
       name: path.basename(p),
       path: p,
-      categories: [...config.DEFAULT_TASK_CATEGORIES],
+      color: wscolors.nextColor(cfg.workspaces),
     };
     cfg.workspaces.push(ws);
     if (!cfg.selectedWorkspaceId) cfg.selectedWorkspaceId = ws.id;
@@ -78,29 +78,6 @@ module.exports = function register(deps) {
   ipcMain.handle('areas:read', (e, id) => {
     const ws = config.load().workspaces.find((w) => w.id === id);
     return { areas: ws ? agentScope.readAreas(ws.path) : [] };
-  });
-
-  // per-workspace task categories — every workspace starts with the same
-  // three defaults (config.DEFAULT_TASK_CATEGORIES) but can add/remove freely
-  ipcMain.handle('workspace:add-category', (e, { id, name }) => {
-    const cfg = config.load();
-    const ws = cfg.workspaces.find((w) => w.id === id);
-    const clean = String(name || '').trim().slice(0, 30);
-    if (ws && clean && !ws.categories.includes(clean)) {
-      ws.categories = [...ws.categories, clean];
-      config.save(cfg);
-    }
-    return { workspaces: cfg.workspaces };
-  });
-
-  ipcMain.handle('workspace:remove-category', (e, { id, name }) => {
-    const cfg = config.load();
-    const ws = cfg.workspaces.find((w) => w.id === id);
-    if (ws) {
-      ws.categories = ws.categories.filter((c) => c !== name);
-      config.save(cfg);
-    }
-    return { workspaces: cfg.workspaces };
   });
 
   // the preview dock asks where its dev server is; main probes, then starts one
@@ -167,6 +144,18 @@ module.exports = function register(deps) {
     const trimmed = String(name || '').trim().slice(0, 40);
     if (ws && trimmed) ws.name = trimmed;
     config.save(cfg);
+    return { workspaces: cfg.workspaces };
+  });
+
+  // only a colour from the palette is taken — the value ends up inline in the
+  // renderer's styles, so no arbitrary string gets through
+  ipcMain.handle('workspace:set-color', (e, { id, color }) => {
+    const cfg = config.load();
+    const ws = cfg.workspaces.find((w) => w.id === id);
+    if (ws && wscolors.WORKSPACE_COLORS.includes(color)) {
+      ws.color = color;
+      config.save(cfg);
+    }
     return { workspaces: cfg.workspaces };
   });
 

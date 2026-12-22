@@ -2,7 +2,7 @@
  * full SwarmEye citizen.
  *
  * Same job as agent/opencode-plugin.js: translate the harness's own events
- * into the hook-state file and Claude-format transcript main/hooks.js already
+ * into the hook-state file and Claude-format transcript main/hooks/ already
  * watches, so status, cost, context and the closing summary work unchanged.
  * See ./README.md.
  *
@@ -85,7 +85,7 @@ function appendTranscript(message, id, wallMs) {
 }
 
 /* The other half of the transcript: what you asked. Nothing in the pipeline
- * reads user turns — hooks.js only ever counts assistant ones — but the
+ * reads user turns — hooks/ only ever counts assistant ones — but the
  * History screen previews a conversation by its opening request and paints
  * both sides, so a transcript of answers alone would list as a blank row.
  * pi spells a user message the same way it spells an assistant one, a content
@@ -115,8 +115,8 @@ const safe = (fn) => async (...args) => {
 
 export default function (pi: any) {
   // assistant messages wait here until the run settles: the transcript has to
-  // be complete before the Stop that makes hooks.js read it. pi's messages
-  // carry no id of their own and hooks.js dedupes on one, so they are numbered
+  // be complete before the Stop that makes hooks/ read it. pi's messages
+  // carry no id of their own and hooks/ dedupes on one, so they are numbered
   // here — but the number has to be unique across *runs*, not just within one.
   // A resumed pane appends to the conversation's existing transcript, and with
   // a counter that restarts at 1 the first turn after a restart collided with

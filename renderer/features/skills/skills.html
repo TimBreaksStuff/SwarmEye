@@ -1,38 +1,49 @@
 <!-- renderer/features/skills/skills.html — the Skills screen, the second of
-     the two full-screen views that swap into the grid's slot. -->
+     the two full-screen views that swap into the grid's slot. A page in the
+     main area, not a card: header, counts + filter, then one card per repo. -->
 
 <template data-mount="skills-view">
 <div id="skills-view" hidden>
-  <div class="board-box">
-    <div class="board-head">
-      <div class="kbd-title">Skills</div>
-      <div class="board-head-actions">
-        <button id="skills-add-btn" class="pill pill-primary">+ Add Skill</button>
-        <button id="skills-close-btn" class="pill" data-tip="Close skills (Esc)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6.5 6.5 11 11M17.5 6.5l-11 11"/></svg><span>Close</span></button>
+  <div id="skills-main">
+    <div class="skills-head">
+      <div class="skills-head-text">
+        <h1 class="skills-title">Skills</h1>
+        <p class="skills-sub">Install and manage the skills your agents can use</p>
+      </div>
+      <button id="skills-close-btn" class="skills-btn" data-tip="Close skills (Esc)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg><span>Close</span></button>
+      <!-- shown only while the background check has flagged updates -->
+      <button id="skills-update-all-btn" class="skills-btn" data-tip="Pull the latest commit for every skill with an update" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20.5 4v4.5H16"/></svg><span>Update all (<span id="skills-update-all-n">0</span>)</span></button>
+      <button id="skills-add-btn" class="skills-btn skills-btn-primary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Add skill</span></button>
+    </div>
+    <div id="skills-form" hidden>
+      <div class="view-form-row">
+        <input id="skills-form-url" type="text" placeholder="https://github.com/owner/repo" spellcheck="false" aria-label="GitHub repo URL" />
+      </div>
+      <div class="view-form-actions">
+        <button id="skills-form-cancel">cancel</button>
+        <button id="skills-form-submit">install</button>
       </div>
     </div>
-    <div id="skills-main">
-      <div id="skills-stats">
-        <div class="skills-stat-card"><span id="skills-stats-total" class="skills-stat-n">0</span><span class="skills-stat-label">installed</span></div>
-        <div class="skills-stat-card skills-stat-card-enabled" data-tip="Already-running agents don't pick up newly enabled skills until restarted"><span id="skills-stats-enabled" class="skills-stat-n">0</span><span class="skills-stat-label">auto-loaded for every agent</span></div>
-        <div class="skills-stat-card skills-stat-card-active" data-tip="Auto-invoked right when a new agent starts, instead of waiting on the model's own judgment"><span id="skills-stats-active" class="skills-stat-n">0</span><span class="skills-stat-label">active in new sessions</span></div>
-        <div class="skills-stat-card skills-stat-card-updates"><span id="skills-stats-updates" class="skills-stat-n">0</span><span class="skills-stat-label">updates available</span></div>
+    <div class="skills-bar">
+      <!-- counts of the whole library, not filters: they do not change as you type -->
+      <div id="skills-stats" role="group" aria-label="Skill counts">
+        <div class="skills-stat"><span class="skills-stat-label">Installed</span><span id="skills-stats-total" class="skills-stat-n">0</span></div>
+        <div class="skills-stat" data-tip="Loaded for every agent. Already-running agents don't pick up newly enabled skills until restarted"><span class="skills-stat-label">Auto-loaded</span><span id="skills-stats-enabled" class="skills-stat-n">0</span></div>
+        <div class="skills-stat" data-tip="Auto-invoked right when a new agent starts, instead of waiting on the model's own judgment"><span class="skills-stat-label">Active at start</span><span id="skills-stats-active" class="skills-stat-n">0</span></div>
+        <div class="skills-stat skills-stat-updates"><span class="skills-stat-label">Updates</span><span id="skills-stats-updates" class="skills-stat-n">0</span></div>
       </div>
-      <div id="skills-form" hidden>
-        <div class="board-form-row">
-          <input id="skills-form-url" type="text" placeholder="https://github.com/owner/repo" spellcheck="false" />
-        </div>
-        <div class="board-form-actions">
-          <button id="skills-form-cancel">cancel</button>
-          <button id="skills-form-submit">install</button>
-        </div>
-      </div>
-      <div class="skills-filters">
-        <input id="skills-search" type="search" placeholder="filter skills by name, description or repo…" spellcheck="false" />
-      </div>
-      <div id="skills-empty" class="skills-empty" hidden>no skills installed yet — click + Add Skill and paste a GitHub repo URL</div>
-      <div id="skills-list"></div>
+      <label class="skills-search-field">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <input id="skills-search" type="search" placeholder="Filter by name, description or repo" aria-label="Filter skills" spellcheck="false" />
+      </label>
     </div>
+    <div id="skills-empty" class="skills-empty" hidden>
+      <div class="skills-empty-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5c0-1 .8-1.5 2-1.5h5v15H6c-1.2 0-2-.5-2-1.5V5.5Z"/><path d="M20 5.5c0-1-.8-1.5-2-1.5h-5v15h5c1.2 0 2-.5 2-1.5V5.5Z"/></svg></div>
+      <div id="skills-empty-title" class="skills-empty-title"></div>
+      <p class="skills-empty-text">A skill is a set of instructions your agents can load when a task calls for it. Paste a GitHub repo URL to install one.</p>
+      <button id="skills-empty-add" class="skills-btn skills-btn-primary">Add skill</button>
+    </div>
+    <div id="skills-list"></div>
   </div>
 </div>
 </template>

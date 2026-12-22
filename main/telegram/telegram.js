@@ -1,7 +1,7 @@
 /* The Telegram bridge: every agent event out to one chat, every reply back
  * into the agent it answers.
  *
- * Outbound is the same stream the bell draws (main/hooks.js -> onEvent) plus
+ * Outbound is the same stream the bell draws (main/hooks/ -> onEvent) plus
  * the pty's own exits, so a phone hears exactly what the app does: an agent
  * asking for a decision, a turn finishing (with its closing summary), an agent
  * gone. Inbound is Telegram's reply-to: every message this bridge sends is
@@ -26,7 +26,7 @@ const commands = require('./commands');
 // per event forwarded and a long day is thousands; the oldest entries are the
 // ones nobody replies to any more.
 const ROUTE_MAX = 500;
-// a turn's closing summary lands a beat after its Stop (hooks.js
+// a turn's closing summary lands a beat after its Stop (hooks/
 // SUMMARY_SETTLE_MS), so the "done" message waits this long to carry it
 const SUMMARY_WAIT_MS = 3000;
 // what a reply may type at an agent in one go
@@ -37,9 +37,9 @@ const BACKOFF_MS = 5000;
 /* The gap between typing a reply and pressing Enter. One write of `text + \r`
  * arrives as a single chunk, which Claude's input box reads as a paste with a
  * newline in it: the text fills the box and nothing is submitted. Two writes,
- * distinctly timed, are a paste and then a keystroke. The scheduler's prompt
+ * distinctly timed, are a paste and then a keystroke. The renderer's prompt
  * injection has the same constant for the same reason
- * (features/scheduler/scheduler.js TASK_SUBMIT_DELAY_MS). */
+ * (features/addagent/inject.js SUBMIT_DELAY_MS). */
 const SUBMIT_DELAY_MS = 150;
 // how long /new waits for the renderer to say what its launch came to
 const SPAWN_WAIT_MS = 30000;
@@ -71,6 +71,7 @@ class TelegramBridge {
     this.summaries = new Map(); // session id -> the summary that settled
     this.closing = new Map(); // session id -> until when its exit closes the pane
     this.running = false;
+    this.gen = 0; // bumped by start and stop; a poll loop ends when it is not its own
     this.offset = 0;
     this.lastError = null;
     this.username = null;
@@ -249,9 +250,9 @@ class TelegramBridge {
 
   /* ----------------------------------------------------------------- spawn */
 
-  /* /new: the renderer owns every launch (the scheduler, the cap, the prompt
-   * injection), so this asks it and waits for features/telegram/remote.js to
-   * say what came of it — { sessionId } or { reason }. */
+  /* /new: the renderer owns every launch (the cap, the prompt injection), so
+   * this asks it and waits for features/telegram/remote.js to say what came of
+   * it — { sessionId } or { reason }. */
   spawn(workspaceId, text) {
     const reqId = 'tg_' + (++this.spawnSeq);
     return new Promise((resolve) => {
@@ -285,11 +286,12 @@ class TelegramBridge {
     api.setMyCommands(this.token(), commands.COMMANDS).catch((err) => {
       this.debugLog('[telegram] setMyCommands failed: ' + err.message);
     });
-    this.loop();
+    this.loop(++this.gen);
   }
 
   stop() {
     this.running = false;
+    this.gen++;
     for (const timer of this.pendingStop.values()) clearTimeout(timer);
     this.pendingStop.clear();
   }
@@ -301,12 +303,14 @@ class TelegramBridge {
     this.start();
   }
 
-  async loop() {
-    while (this.running) {
+  /* A stopped loop can sit in its long poll for 30s more, so `running` alone
+   * would let it live on beside the loop a restart began. */
+  async loop(gen) {
+    while (this.gen === gen) {
       try {
         const updates = await api.getUpdates(this.token(), this.offset);
-        if (!this.running) return;
         for (const u of updates || []) {
+          if (this.gen !== gen) return;
           this.offset = Math.max(this.offset, u.update_id + 1);
           try {
             if (u.callback_query) await this.handleTap(u.callback_query);
@@ -315,9 +319,9 @@ class TelegramBridge {
             this.debugLog('[telegram] update failed: ' + err.message);
           }
         }
-        this.lastError = null;
+        if (this.gen === gen) this.lastError = null;
       } catch (err) {
-        if (!this.running) return;
+        if (this.gen !== gen) return;
         this.lastError = String((err && err.message) || err);
         this.debugLog('[telegram] poll failed: ' + this.lastError);
         await new Promise((r) => setTimeout(r, BACKOFF_MS));
